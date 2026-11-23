@@ -8,6 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased](https://github.com/uploadcare/pyuploadcare/compare/v7.0.2...HEAD)
 
+### Added
+- One-page listing with a `next` cursor: `Uploadcare.list_files_page()` / `fetch_files_page()`,
+  `list_file_groups_page()` / `fetch_file_groups_page()`, and `list_page()` / `fetch_page()` on
+  the low-level list APIs.
+
 ### Changed
 
 - **Breaking**: `AddonRemoveBGExecutionParams` now accepts `crop`, `bg_color`,
