@@ -15,6 +15,7 @@ from typing import (
     Union,
     cast,
 )
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pyuploadcare.api import entities, responses
@@ -336,6 +337,25 @@ class WebhooksAPI(API, CreateMixin, ListMixin, UpdateMixin, DeleteMixin):
             return super(WebhooksAPI, self).create(data)
         except InvalidRequestError as request_error:
             self._process_exceptions(request_error)
+
+    def unsubscribe(self, target_url: str) -> None:
+        """Delete every webhook of the project with this ``target_url``.
+
+        https://uploadcare.com/docs/api/rest/webhook/unsubscribe/
+
+        Deletes the webhooks for all events that use the URL.
+        """
+        if not isinstance(target_url, str):
+            raise InvalidParamError("`target_url` must be a string")
+
+        split = urlsplit(target_url)
+        if split.scheme not in ("http", "https") or not split.netloc:
+            raise InvalidParamError(
+                f"`target_url` must be an absolute http(s) URL: {target_url!r}"
+            )
+
+        url = self._build_url(suffix="unsubscribe")
+        self._client.delete_with_payload(url, json={"target_url": target_url})
 
 
 class DocumentConvertAPI(API, RetrieveMixin):
