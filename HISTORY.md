@@ -14,6 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Method to retrieve uploaded file info.
 - Method to unsubscribe webhooks by `target_url`.
 - `transport` argument of `Uploadcare` for a custom httpx2 transport.
+- `details` field of `AddonResponse` with error info of a failed addon execution.
 
 ### Changed
 
