@@ -126,20 +126,7 @@ class RecordingTransport:
         return httpx2.Response(200, json={})
 
 
-def make_uploadcare(transport: RecordingTransport, **kwargs) -> Uploadcare:
-    uploadcare = Uploadcare(
-        public_key="demopublickey", secret_key="demosecretkey", **kwargs
-    )
-    for client in (
-        uploadcare.rest_client,
-        uploadcare.upload_client,
-        uploadcare.cdn_client,
-    ):
-        client._transport = httpx2.MockTransport(transport)
-    return uploadcare
-
-
-def test_uploadcare_keeps_key_pair_auth_without_oauth_token():
+def test_uploadcare_keeps_key_pair_auth_without_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token=None)
 
@@ -152,14 +139,14 @@ def test_uploadcare_keeps_key_pair_auth_without_oauth_token():
     assert headers["Accept"] == "application/vnd.uploadcare-v0.7+json"
 
 
-def test_uploadcare_set_access_token_requires_oauth():
+def test_uploadcare_set_access_token_requires_oauth(make_uploadcare):
     uploadcare = make_uploadcare(RecordingTransport(), oauth_token=None)
 
     with pytest.raises(ValueError):
         uploadcare.set_access_token("token")
 
 
-def test_uploadcare_rest_api_uses_oauth_token():
+def test_uploadcare_rest_api_uses_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -171,7 +158,7 @@ def test_uploadcare_rest_api_uses_oauth_token():
     assert headers["Accept"] == "application/vnd.uploadcare-v0.7+json"
 
 
-def test_uploadcare_upload_api_uses_oauth_token():
+def test_uploadcare_upload_api_uses_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -180,7 +167,7 @@ def test_uploadcare_upload_api_uses_oauth_token():
     assert transport.requests[0].headers["Authorization"] == "Bearer token"
 
 
-def test_uploadcare_cdn_never_gets_oauth_token():
+def test_uploadcare_cdn_never_gets_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -192,7 +179,7 @@ def test_uploadcare_cdn_never_gets_oauth_token():
     assert "Authorization" not in transport.requests[0].headers
 
 
-def test_uploadcare_set_access_token_applies_to_rest_and_upload():
+def test_uploadcare_set_access_token_applies_to_rest_and_upload(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="old")
 
@@ -206,7 +193,7 @@ def test_uploadcare_set_access_token_applies_to_rest_and_upload():
     ]
 
 
-def test_multipart_chunks_never_get_oauth_token():
+def test_multipart_chunks_never_get_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -261,7 +248,7 @@ def test_uploadcare_rest_and_upload_send_public_key_header():
     ]
 
 
-def test_uploadcare_cdn_and_chunks_send_no_public_key_header():
+def test_uploadcare_cdn_and_chunks_send_no_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -276,7 +263,7 @@ def test_uploadcare_cdn_and_chunks_send_no_public_key_header():
         assert "X-Uploadcare-Pub-Key" not in request.headers
 
 
-def test_uploadcare_key_pair_mode_sends_no_public_key_header():
+def test_uploadcare_key_pair_mode_sends_no_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token=None)
 
@@ -292,15 +279,11 @@ def upload_one(uploadcare: Uploadcare) -> None:
 
 
 @pytest.mark.parametrize("secret_key", ["demosecretkey", None])
-def test_uploadcare_oauth_uploads_are_not_signed(secret_key):
+def test_uploadcare_oauth_uploads_are_not_signed(secret_key, make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey",
-        secret_key=secret_key,
-        signed_uploads=True,
-        oauth_token="token",
+    uploadcare = make_uploadcare(
+        transport, secret_key=secret_key, signed_uploads=True, oauth_token="token"
     )
-    uploadcare.upload_client._transport = httpx2.MockTransport(transport)
 
     upload_one(uploadcare)
 
@@ -312,15 +295,9 @@ def test_uploadcare_oauth_uploads_are_not_signed(secret_key):
     assert 'name="UPLOADCARE_PUB_KEY"' in body
 
 
-def test_uploadcare_key_pair_uploads_are_still_signed():
+def test_uploadcare_key_pair_uploads_are_still_signed(make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey",
-        secret_key="demosecretkey",
-        signed_uploads=True,
-        oauth_token=None,
-    )
-    uploadcare.upload_client._transport = httpx2.MockTransport(transport)
+    uploadcare = make_uploadcare(transport, signed_uploads=True, oauth_token=None)
 
     upload_one(uploadcare)
 
@@ -329,12 +306,9 @@ def test_uploadcare_key_pair_uploads_are_still_signed():
     assert 'name="expire"' in body
 
 
-def test_uploadcare_rest_api_needs_no_secret_key_with_oauth():
+def test_uploadcare_rest_api_needs_no_secret_key_with_oauth(make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey", secret_key=None, oauth_token="token"
-    )
-    uploadcare.rest_client._transport = httpx2.MockTransport(transport)
+    uploadcare = make_uploadcare(transport, secret_key=None, oauth_token="token")
 
     uploadcare.tags_api.get(FILE_UUID)
 
