@@ -38,13 +38,14 @@ Update only the passed fields, and in ``features`` only the set ones::
         project,
         is_search_index_allowed=True,
         features=ProjectFeatures(
-            uploads=UploadsFeature(filesize_limit=10, autostore=False),
+            uploads=UploadsFeature(filesize_limit=10_000_000, autostore=False),
             svg_validation=ProjectFeature(is_enabled=True),
         ),
     )
 
-- ``filesize_limit`` is in megabytes, ``image_resolution_limit`` in
-  megapixels (1 to 75). ``None`` resets a limit to the plan's value.
+- ``filesize_limit`` is in bytes, ``image_resolution_limit`` in pixels (1 to
+  75 million); both in whole millions. ``None`` resets a limit to the plan's
+  value.
 - ``features`` can also be a dict. Invalid values raise before the request.
 - ``get_project().features`` is not accepted back: features outside the
   owner's plan are rejected.

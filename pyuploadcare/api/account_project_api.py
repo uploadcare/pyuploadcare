@@ -11,7 +11,6 @@ from pydantic import TypeAdapter, ValidationError
 from pyuploadcare.api.base import API, PageMixin, ResponseOrEntity, _iterate_pages
 from pyuploadcare.api.client import Client
 from pyuploadcare.api.project_entities import (
-    API_UNITS,
     CombinedUsage,
     MimeTypesResponse,
     ModerationCategoriesResponse,
@@ -109,9 +108,7 @@ class AccountProjectAPIBase(API):
         raw_resource: dict[str, Any],
         response_class: type[ResponseOrEntity],
     ) -> ResponseOrEntity:
-        return TypeAdapter(response_class).validate_python(
-            raw_resource, extra="ignore", context=API_UNITS
-        )
+        return TypeAdapter(response_class).validate_python(raw_resource, extra="ignore")
 
     def _project_url(
         self,

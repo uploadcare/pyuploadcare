@@ -2,8 +2,7 @@
 
 Response models (``Project``, ``...Info``) accept whatever the server returns.
 Request models (``ProjectUpdate``, ``ProjectFeatures``, ...) check the API's
-constraints and reject unknown fields. Upload limits are in megabytes and
-megapixels.
+constraints and reject unknown fields.
 """
 
 from datetime import date, datetime
@@ -14,8 +13,6 @@ from typing import Any
 from pydantic import (
     ConfigDict,
     Field,
-    FieldSerializationInfo,
-    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -26,13 +23,6 @@ from pyuploadcare.api.responses import PaginatedResponse, Response
 
 
 MEGA = 10**6
-
-# Converts upload limits to and from the API's bytes and pixels.
-API_UNITS: dict[str, Any] = {"api_units": True}
-
-
-def _in_api_units(info: ValidationInfo | FieldSerializationInfo) -> bool:
-    return bool(info.context and info.context.get("api_units"))
 
 
 class RequestEntity(Entity):
@@ -74,19 +64,12 @@ class ProjectFeatureInfo(Entity):
 
 
 class UploadsFeatureInfo(Entity):
-    # Megabytes. `None` is the plan's maximum.
+    # Bytes. `None` is the plan's maximum.
     filesize_limit: int | None = None
     autostore: bool | None = None
-    # Megapixels.
+    # Pixels.
     image_resolution_limit: int | None = None
     is_signed_upload_enabled: bool | None = None
-
-    @field_validator("filesize_limit", "image_resolution_limit")
-    @classmethod
-    def _from_api_units(cls, value: int | None, info: ValidationInfo) -> int | None:
-        if value is not None and _in_api_units(info):
-            return value // MEGA
-        return value
 
 
 class MimeTypeFilteringFeatureInfo(ProjectFeatureInfo):
@@ -153,20 +136,16 @@ class ProjectFeature(RequestEntity):
 
 
 class UploadsFeature(RequestEntity):
-    # Megabytes. `None` resets to the plan's maximum.
-    filesize_limit: int | None = Field(default=None, ge=0, strict=True)
+    # Bytes. `None` resets to the plan's maximum.
+    filesize_limit: int | None = Field(
+        default=None, ge=0, multiple_of=MEGA, strict=True
+    )
     autostore: bool | None = None
-    # Megapixels. `None` resets to 75.
-    image_resolution_limit: int | None = Field(default=None, ge=1, le=75, strict=True)
+    # Pixels. `None` resets to 75,000,000.
+    image_resolution_limit: int | None = Field(
+        default=None, ge=MEGA, le=75 * MEGA, multiple_of=MEGA, strict=True
+    )
     is_signed_upload_enabled: bool | None = None
-
-    @field_serializer("filesize_limit", "image_resolution_limit")
-    def _to_api_units(
-        self, value: int | None, info: FieldSerializationInfo
-    ) -> int | None:
-        if value is not None and _in_api_units(info):
-            return value * MEGA
-        return value
 
 
 class MimeTypeFilteringFeature(ProjectFeature):
@@ -245,7 +224,6 @@ class ProjectUpdate(RequestEntity):
             mode="json",
             by_alias=True,
             exclude_unset=True,
-            context=API_UNITS,
         )
 
 
