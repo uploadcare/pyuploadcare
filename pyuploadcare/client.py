@@ -88,6 +88,8 @@ class Uploadcare:
           not signed, so ``secret_key`` is not needed. CDN requests never
           carry the token. It also authorizes ``account_project_api``.
         - account_project_api_base: Account-scoped Project API base url.
+          Defaults to ``api_base``: the Project API is served by the same
+          host.
         - transport: httpx2 transport for REST, Upload, CDN and
           account-scoped Project API requests. Pass one shared instance to
           make many short-lived clients (e.g. one per caller token) reuse a
@@ -125,7 +127,7 @@ class Uploadcare:
         auth_class: type[UploadcareAuth] = UploadcareAuth,
         secure_url_builder: BaseSecureUrlBuilder | None = None,
         oauth_token: str | None = conf.oauth_token,
-        account_project_api_base=conf.project_api_base,
+        account_project_api_base: str | None = conf.project_api_base,
         transport: BaseTransport | None = None,
     ):
         if not public_key:
@@ -233,7 +235,7 @@ class Uploadcare:
         self._account_project_api: AccountProjectAPIClient | None = (
             AccountProjectAPIClient(
                 token=oauth_token,
-                api_base=account_project_api_base,
+                api_base=account_project_api_base or api_base,
                 verify_api_ssl=verify_api_ssl,
                 retry_throttled=retry_throttled,
                 user_agent_extension=user_agent_extension,
