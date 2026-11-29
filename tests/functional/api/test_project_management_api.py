@@ -22,10 +22,14 @@ from pyuploadcare import (
     AdaptiveBitrateStreamingProfiles,
     AdaptiveBitrateStreamingResolution,
     ModerationThreshold,
+    ModerationThresholdInfo,
     Project,
     ProjectFeature,
     ProjectFeatures,
+    ProjectFeaturesInfo,
+    ProjectUpdate,
     UploadsFeature,
+    UploadsFeatureInfo,
     UsageMetricName,
 )
 from pyuploadcare.api.project_entities import API_UNITS
@@ -233,9 +237,8 @@ def test_get_project(client, server):
     abs_feature = features.adaptive_bitrate_streaming
     assert abs_feature is not None
     assert abs_feature.profiles is not None
-    assert abs_feature.profiles.h264 == AdaptiveBitrateStreamingProfile(
-        resolutions=["360p", "720p", "1080p"]
-    )
+    assert abs_feature.profiles.h264 is not None
+    assert abs_feature.profiles.h264.resolutions == ["360p", "720p", "1080p"]
 
 
 def test_get_project_accepts_project_instance(client, server):
@@ -489,11 +492,12 @@ def test_uploads_limits_are_dumped_in_millions():
     assert uploads.model_dump(exclude_unset=True, by_alias=True) == expected
 
 
+@pytest.mark.parametrize("model", [UploadsFeature, UploadsFeatureInfo])
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
-def test_uploads_schema_keeps_the_api_field_names(mode):
+def test_uploads_schema_keeps_the_api_field_names(model, mode):
     # Tools built on the models publish this schema: it must name the
     # fields as the API does, and the same in both directions.
-    properties = UploadsFeature.model_json_schema(mode=mode)["properties"]
+    properties = model.model_json_schema(mode=mode)["properties"]
 
     assert set(properties) == {
         "filesize_limit",
@@ -522,7 +526,26 @@ def test_uploads_limits_in_response_round_down(client, server, value, expected):
 
 
 @pytest.mark.parametrize("field", ["filesize_limit", "image_resolution_limit"])
-@pytest.mark.parametrize("value", [-1_000_000, True, "1000000", 1e6])
+@pytest.mark.parametrize("value", ["1000000", 1e6, 100_000_000, -1_000_000])
+def test_uploads_limits_in_response_are_converted_whatever_the_value(
+    client, server, field, value
+):
+    # Responses are not held to the request constraints: a higher-tier plan
+    # may allow more than the request models accept.
+    server.respond(
+        payload={
+            **PROJECT_JSON,
+            "features": {"uploads": {field: value}},
+        }
+    )
+
+    project = client.get_project(PUB_KEY)
+
+    assert getattr(project.features.uploads, field) == int(value) // 1_000_000
+
+
+@pytest.mark.parametrize("field", ["filesize_limit", "image_resolution_limit"])
+@pytest.mark.parametrize("value", ["ten", 1.5, [1]])
 def test_uploads_limits_in_response_must_be_integers(client, server, field, value):
     server.respond(
         payload={
@@ -539,13 +562,11 @@ def test_project_units_roundtrip_without_mutating_response():
     raw = deepcopy(PROJECT_JSON)
     original = deepcopy(raw)
     # Raw API JSON may carry fields unknown to the SDK, as responses do.
-    project = Project.model_validate(raw, extra="ignore", context=API_UNITS)
+    project = Project.model_validate(raw, context=API_UNITS)
 
     assert raw == original
+    # Without the context the limits stay in MB and megapixels.
     assert Project.model_validate_json(project.model_dump_json()) == project
-    payload = project.to_payload()
-    assert payload["features"]["uploads"] == original["features"]["uploads"]
-    assert project.to_payload() == payload
     assert project.features is not None
     assert project.features.uploads is not None
     assert project.features.uploads.image_resolution_limit == 75
@@ -601,17 +622,14 @@ def test_upload_limits_require_integers(client, server, field, value):
     assert server.requests == []
 
 
-def test_update_project_never_sends_read_only_fields(client, server):
+def test_update_project_sends_project_update(client, server):
     server.respond(payload=PROJECT_JSON)
 
     client.projects_api.update(
         PUB_KEY,
-        Project(
-            pub_key=PUB_KEY,
+        ProjectUpdate(
             name="Renamed",
-            is_shared_project=False,
             features=ProjectFeatures(
-                team_members={"team_size": 3},
                 video_processing=ProjectFeature(is_enabled=False),
             ),
         ),
@@ -621,6 +639,36 @@ def test_update_project_never_sends_read_only_fields(client, server):
         "name": "Renamed",
         "features": {"video_processing": {"is_enabled": False}},
     }
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"pub_key": PUB_KEY, "name": "Renamed"},
+        {"is_shared_project": False},
+        {"features": {"team_members": {"team_size": 3}}},
+    ],
+)
+def test_update_project_rejects_read_only_fields(client, server, data):
+    with pytest.raises(InvalidParamError):
+        client.projects_api.update(PUB_KEY, data)
+
+    assert server.requests == []
+
+
+def test_update_project_rejects_project_from_response(client, server):
+    server.respond(payload=PROJECT_JSON)
+    project = client.get_project(PUB_KEY)
+
+    with pytest.raises(InvalidParamError, match="ProjectUpdate"):
+        client.projects_api.update(PUB_KEY, project)  # type: ignore[arg-type]
+    with pytest.raises(InvalidParamError):
+        client.update_project(
+            PUB_KEY,
+            features=project.features,  # type: ignore[arg-type]
+        )
+
+    assert len(server.requests) == 1
 
 
 def test_update_project_adaptive_bitrate_streaming_profiles(client, server):
@@ -663,10 +711,31 @@ def test_update_project_adaptive_bitrate_streaming_profiles(client, server):
         {"uploads": {"autostor": False}},  # misspelled key
         {"no_such_feature": {"is_enabled": True}},
         {"uploads": {"image_resolution_limit": -1}},  # below the minimum
+        {"uploads": {"image_resolution_limit": 0}},  # below 1 megapixel
         {"uploads": {"image_resolution_limit": 76}},  # above the maximum
         {"uploads": {"filesize_limit": -1}},  # below the minimum
         # Pixels instead of megapixels.
         {"uploads": {"image_resolution_limit": 25_000_000}},
+        # Duplicate resolutions.
+        {
+            "adaptive_bitrate_streaming": {
+                "profiles": {"h264": {"resolutions": ["720p", "720p"]}}
+            }
+        },
+        # No resolution of 360p or higher across the profiles.
+        {
+            "adaptive_bitrate_streaming": {
+                "profiles": {"h264": {"resolutions": ["240p"]}}
+            }
+        },
+        {
+            "adaptive_bitrate_streaming": {
+                "profiles": {
+                    "h264": {"resolutions": ["240p"]},
+                    "h265": {"resolutions": ["240p"]},
+                }
+            }
+        },
     ],
 )
 def test_update_project_rejects_invalid_features(client, server, features):
@@ -683,7 +752,7 @@ def test_update_project_rejects_invalid_features(client, server, features):
         (ProjectFeatures, {"upload": {"autostore": False}}),
         (UploadsFeature, {"autostor": False}),
         (ProjectFeature, {"is_enabld": True}),
-        (Project, {"nam": "x"}),
+        (ProjectUpdate, {"nam": "x"}),
         (
             AdaptiveBitrateStreamingProfiles,
             {"h264": {"resolutions": ["720p"]}, "h266": None},
@@ -743,6 +812,100 @@ def test_moderation_thresholds_response_ignores_unknown_fields(client, server):
     thresholds = client.get_moderation_thresholds(PUB_KEY)
 
     assert thresholds[0].category_id == 4
+
+
+@pytest.mark.parametrize(
+    "profiles",
+    [
+        {},  # no h264
+        {"h265": {"resolutions": ["720p"]}},
+        {"h264": {"resolutions": []}},
+        {"h264": {}},
+        {"h264": {"resolutions": [f"{n}p" for n in range(9)]}},  # over 8
+    ],
+)
+def test_responses_are_not_held_to_request_constraints(client, server, profiles):
+    server.respond(
+        payload={
+            **PROJECT_JSON,
+            "features": {
+                "uploads": {"image_resolution_limit": 100_000_000},
+                "adaptive_bitrate_streaming": {
+                    "is_enabled": True,
+                    "profiles": profiles,
+                },
+            },
+        }
+    )
+
+    project = client.get_project(PUB_KEY)
+
+    features = project.features
+    assert isinstance(features, ProjectFeaturesInfo)
+    assert features.uploads is not None
+    assert features.uploads.image_resolution_limit == 100
+    assert features.adaptive_bitrate_streaming is not None
+    assert features.adaptive_bitrate_streaming.profiles is not None
+
+
+@pytest.mark.parametrize("percentage", ["30.125", "150", "-1"])
+def test_moderation_thresholds_response_is_not_held_to_request_constraints(
+    client, server, percentage
+):
+    server.respond(
+        payload={"thresholds": [{"category_id": 4, "threshold_percentage": percentage}]}
+    )
+
+    thresholds = client.get_moderation_thresholds(PUB_KEY)
+
+    assert thresholds[0].threshold_percentage == Decimal(percentage)
+
+
+def _properties(schema: dict[str, Any], model: str) -> dict[str, Any]:
+    return schema["$defs"][model]["properties"]
+
+
+def test_response_schema_has_no_request_constraints():
+    # Tools validate responses against this schema, so it must accept
+    # whatever the server returns.
+    schema = Project.model_json_schema(mode="serialization")
+    uploads = _properties(schema, "UploadsFeatureInfo")
+    profiles = schema["$defs"]["AdaptiveBitrateStreamingProfilesInfo"]
+    profile = _properties(schema, "AdaptiveBitrateStreamingProfileInfo")
+
+    assert "maximum" not in json.dumps(schema)
+    assert "minimum" not in json.dumps(schema)
+    assert "minItems" not in json.dumps(schema)
+    assert "required" not in profiles
+    assert uploads["image_resolution_limit"]["anyOf"][0] == {"type": "integer"}
+    assert "required" not in schema["$defs"]["AdaptiveBitrateStreamingProfileInfo"]
+    assert profile["resolutions"]["anyOf"][0]["type"] == "array"
+
+    threshold = ModerationThresholdInfo.model_json_schema(mode="serialization")
+    assert "maximum" not in json.dumps(threshold)
+    assert "minimum" not in json.dumps(threshold)
+
+
+def test_request_schema_has_the_constraints():
+    schema = ProjectUpdate.model_json_schema()
+    uploads = _properties(schema, "UploadsFeature")
+    profile = _properties(schema, "AdaptiveBitrateStreamingProfile")
+    limit = uploads["image_resolution_limit"]["anyOf"][0]
+
+    assert limit["maximum"] == 75
+    assert limit["minimum"] == 1
+    assert schema["$defs"]["AdaptiveBitrateStreamingProfiles"]["required"] == ["h264"]
+    assert profile["resolutions"]["minItems"] == 1
+    assert profile["resolutions"]["maxItems"] == 8
+    assert profile["resolutions"]["uniqueItems"] is True
+    # Read-only fields are not part of a request.
+    assert "pub_key" not in schema["properties"]
+    assert "is_shared_project" not in schema["properties"]
+    assert "team_members" not in schema["$defs"]["ProjectFeatures"]["properties"]
+
+    threshold = ModerationThreshold.model_json_schema()
+    assert "created_at" not in threshold["properties"]
+    assert "threshold_percentage" in threshold["required"]
 
 
 def test_update_project_requires_changes(client, server):
@@ -928,6 +1091,51 @@ def test_set_moderation_thresholds(client, server):
         },
     ]
     assert len(thresholds) == 1
+
+
+@pytest.mark.parametrize(
+    ("percentage", "sent"),
+    [
+        (Decimal("1E+2"), "100"),
+        (Decimal("5E+1"), "50"),
+        (Decimal("0E-5"), "0.00"),
+        (Decimal("-0"), "0"),
+        (Decimal("1.230"), "1.23"),
+        (Decimal("37.00"), "37.00"),
+        (0.5, "0.5"),
+    ],
+)
+def test_moderation_threshold_is_sent_in_fixed_point(percentage, sent):
+    threshold = ModerationThreshold(category_id=4, threshold_percentage=percentage)
+
+    assert threshold.to_payload()["threshold_percentage"] == sent
+
+
+def test_set_moderation_thresholds_accepts_returned_thresholds(client, server):
+    server.respond(payload=THRESHOLDS_JSON)
+    server.respond(payload=THRESHOLDS_JSON)
+    thresholds = client.get_moderation_thresholds(PUB_KEY)
+    assert isinstance(thresholds[0], ModerationThresholdInfo)
+
+    client.set_moderation_thresholds(
+        PUB_KEY,
+        [*thresholds, ModerationThreshold(category_id=5, threshold_percentage="1")],
+    )
+
+    # Read-only timestamps are not sent back.
+    assert server.last_json() == [
+        {"category_id": 4, "file_type": "image", "threshold_percentage": "37.00"},
+        {"category_id": 5, "file_type": "image", "threshold_percentage": "1"},
+    ]
+
+
+def test_set_moderation_thresholds_validates_returned_thresholds(client, server):
+    returned = ModerationThresholdInfo(category_id=4, threshold_percentage="150")
+
+    with pytest.raises(InvalidParamError):
+        client.set_moderation_thresholds(PUB_KEY, [returned])
+
+    assert server.requests == []
 
 
 def test_set_empty_moderation_thresholds_clears_them(client, server):

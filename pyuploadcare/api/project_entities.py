@@ -1,23 +1,9 @@
-"""Entities of the Project API.
+"""Project API models.
 
-The same models describe both responses and update requests. A request
-carries only the fields that were explicitly set (``exclude_unset``). The
-server rejects a non-empty feature object for a feature the owner's plan does
-not include, so a project fetched from the API can not be sent back as is.
-
-Enum-like response fields are typed as ``str`` so that a value added on the
-server later does not break parsing; the enums below list the known values
-and can be passed wherever such a field is set.
-
-Models that make up a request reject unknown fields on construction, so a
-misspelled setting raises an error instead of being dropped. Responses are
-parsed with unknown fields ignored (``AccountProjectAPIBase._parse_response``), so
-a field added on the server later does not break parsing.
-
-Upload limits keep the API's field names, so the models' JSON schemas match
-the API's, but hold the values in megabytes and megapixels. Only the HTTP
-boundary uses bytes and pixels: responses are parsed and request bodies are
-dumped with the ``API_UNITS`` context, which converts them.
+Response models (``Project``, ``...Info``) accept whatever the server returns.
+Request models (``ProjectUpdate``, ``ProjectFeatures``, ...) check the API's
+constraints and reject unknown fields. Upload limits are in megabytes and
+megapixels.
 """
 
 from datetime import date, datetime
@@ -32,17 +18,16 @@ from pydantic import (
     ValidationInfo,
     field_serializer,
     field_validator,
+    model_validator,
 )
 
 from pyuploadcare.api.entities import Entity
 from pyuploadcare.api.responses import PaginatedResponse, Response
 
 
-# A decimal megabyte (and megapixel), as on the server.
 MEGA = 10**6
 
-# Validation and serialization context of the HTTP boundary: upload limits
-# are in bytes and pixels there, as the API takes them.
+# Converts upload limits to and from the API's bytes and pixels.
 API_UNITS: dict[str, Any] = {"api_units": True}
 
 
@@ -50,17 +35,7 @@ def _in_api_units(info: ValidationInfo | FieldSerializationInfo) -> bool:
     return bool(info.context and info.context.get("api_units"))
 
 
-# Read-only fields are never sent back to the server.
-PROJECT_READ_ONLY_FIELDS: dict[str, Any] = {
-    "pub_key": True,
-    "is_shared_project": True,
-    "features": {"team_members": True},
-}
-
-
 class RequestEntity(Entity):
-    """A model that is also sent to the server: unknown fields are an error."""
-
     model_config = ConfigDict(extra="forbid")
 
 
@@ -91,35 +66,99 @@ class ModerationFileType(str, Enum):
     IMAGE = "image"
 
 
-class ProjectFeature(RequestEntity):
-    """A feature that can only be switched on and off."""
+# Responses
 
+
+class ProjectFeatureInfo(Entity):
+    is_enabled: bool | None = None
+
+
+class UploadsFeatureInfo(Entity):
+    # Megabytes. `None` is the plan's maximum.
+    filesize_limit: int | None = None
+    autostore: bool | None = None
+    # Megapixels.
+    image_resolution_limit: int | None = None
+    is_signed_upload_enabled: bool | None = None
+
+    @field_validator("filesize_limit", "image_resolution_limit")
+    @classmethod
+    def _from_api_units(cls, value: int | None, info: ValidationInfo) -> int | None:
+        if value is not None and _in_api_units(info):
+            return value // MEGA
+        return value
+
+
+class MimeTypeFilteringFeatureInfo(ProjectFeatureInfo):
+    mime_types: list[str] | None = None
+
+
+class UnsafeContentDetectionFeatureInfo(ProjectFeatureInfo):
+    # One of `AutoModeration`.
+    auto_moderation: str | None = None
+
+
+class AdaptiveBitrateStreamingProfileInfo(Entity):
+    # `AdaptiveBitrateStreamingResolution` values.
+    resolutions: list[str] | None = None
+
+
+class AdaptiveBitrateStreamingProfilesInfo(Entity):
+    h264: AdaptiveBitrateStreamingProfileInfo | None = None
+    h265: AdaptiveBitrateStreamingProfileInfo | None = None
+
+
+class AdaptiveBitrateStreamingFeatureInfo(ProjectFeatureInfo):
+    profiles: AdaptiveBitrateStreamingProfilesInfo | None = None
+
+
+class TeamMembersFeatureInfo(Entity):
+    # Includes the owner.
+    team_size: int | None = None
+
+
+class ProjectFeaturesInfo(Entity):
+    uploads: UploadsFeatureInfo | None = None
+    mime_type_filtering: MimeTypeFilteringFeatureInfo | None = None
+    gif_to_video_conversion: ProjectFeatureInfo | None = None
+    video_processing: ProjectFeatureInfo | None = None
+    malware_protection: ProjectFeatureInfo | None = None
+    svg_validation: ProjectFeatureInfo | None = None
+    unsafe_content_detection: UnsafeContentDetectionFeatureInfo | None = None
+    adaptive_bitrate_streaming: AdaptiveBitrateStreamingFeatureInfo | None = None
+    document_conversion: ProjectFeatureInfo | None = None
+    exif_metadata_removal: ProjectFeatureInfo | None = None
+    ai_operations: ProjectFeatureInfo | None = None
+    team_members: TeamMembersFeatureInfo | None = None
+
+
+class Project(Entity):
+    pub_key: str | None = None
+    name: str | None = None
+    is_blocked: bool | None = None
+    is_search_index_allowed: bool | None = None
+    is_shared_project: bool | None = None
+    features: ProjectFeaturesInfo | None = None
+
+
+class ProjectListResponse(PaginatedResponse):
+    results: list[Project]  # type: ignore
+
+
+# Requests
+
+
+class ProjectFeature(RequestEntity):
     is_enabled: bool | None = None
 
 
 class UploadsFeature(RequestEntity):
-    """Upload settings.
-
-    The fields are named as in the API, but the limits are in megabytes
-    (10^6 bytes) and megapixels, where the API takes bytes and pixels. The
-    conversion happens only with the ``API_UNITS`` context.
-    """
-
-    # In megabytes. `None` means the plan's maximum.
+    # Megabytes. `None` resets to the plan's maximum.
     filesize_limit: int | None = Field(default=None, ge=0, strict=True)
     autostore: bool | None = None
-    # In megapixels. `None` means the default value, 75 megapixels.
-    image_resolution_limit: int | None = Field(default=None, ge=0, le=75, strict=True)
+    # Megapixels. `None` resets to 75.
+    image_resolution_limit: int | None = Field(default=None, ge=1, le=75, strict=True)
     is_signed_upload_enabled: bool | None = None
-
-    @field_validator("filesize_limit", "image_resolution_limit", mode="before")
-    @classmethod
-    def _from_api_units(cls, value: Any, info: ValidationInfo) -> Any:
-        # Rounds down, as the server does when it stores the limit.
-        is_int = isinstance(value, int) and not isinstance(value, bool)
-        if is_int and _in_api_units(info):
-            return value // MEGA
-        return value
 
     @field_serializer("filesize_limit", "image_resolution_limit")
     def _to_api_units(
@@ -131,7 +170,7 @@ class UploadsFeature(RequestEntity):
 
 
 class MimeTypeFilteringFeature(ProjectFeature):
-    # Allowed MIME types, from ``AccountProjectAPIClient.list_mime_types()``.
+    # Values from `AccountProjectAPIClient.list_mime_types()`.
     mime_types: list[str] | None = None
 
 
@@ -141,28 +180,42 @@ class UnsafeContentDetectionFeature(ProjectFeature):
 
 
 class AdaptiveBitrateStreamingProfile(RequestEntity):
-    # `AdaptiveBitrateStreamingResolution` values, 1 to 8 unique items.
-    resolutions: list[str] = Field(min_length=1, max_length=8)
+    # `AdaptiveBitrateStreamingResolution` values.
+    resolutions: list[str] = Field(
+        min_length=1, max_length=8, json_schema_extra={"uniqueItems": True}
+    )
+
+    @field_validator("resolutions")
+    @classmethod
+    def _unique_resolutions(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("resolutions must be unique")
+        return value
 
 
 class AdaptiveBitrateStreamingProfiles(RequestEntity):
-    """Profiles indexed by codec.
-
-    Sending profiles replaces all existing ones, so omit ``h265`` to remove
-    the H.265 profile.
-    """
+    """Replace all profiles when sent; omit ``h265`` to remove it."""
 
     h264: AdaptiveBitrateStreamingProfile
     h265: AdaptiveBitrateStreamingProfile | None = None
 
+    @model_validator(mode="after")
+    def _not_only_240p(self) -> "AdaptiveBitrateStreamingProfiles":
+        resolutions = {
+            resolution
+            for profile in (self.h264, self.h265)
+            if profile is not None
+            for resolution in profile.resolutions
+        }
+        if resolutions == {AdaptiveBitrateStreamingResolution.R240P.value}:
+            raise ValueError(
+                "at least one resolution across all profiles must be 360p or higher"
+            )
+        return self
+
 
 class AdaptiveBitrateStreamingFeature(ProjectFeature):
     profiles: AdaptiveBitrateStreamingProfiles | None = None
-
-
-class TeamMembersFeature(RequestEntity):
-    # Read-only. Counts the project owner too.
-    team_size: int | None = None
 
 
 class ProjectFeatures(RequestEntity):
@@ -177,30 +230,23 @@ class ProjectFeatures(RequestEntity):
     document_conversion: ProjectFeature | None = None
     exif_metadata_removal: ProjectFeature | None = None
     ai_operations: ProjectFeature | None = None
-    team_members: TeamMembersFeature | None = None
 
 
-class Project(RequestEntity):
-    pub_key: str | None = None
+class ProjectUpdate(RequestEntity):
+    """Body of a project create or update request."""
+
     name: str | None = None
     is_blocked: bool | None = None
     is_search_index_allowed: bool | None = None
-    is_shared_project: bool | None = None
     features: ProjectFeatures | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        """The request body: explicitly set, writable fields in API units."""
         return self.model_dump(
             mode="json",
             by_alias=True,
             exclude_unset=True,
-            exclude=PROJECT_READ_ONLY_FIELDS,
             context=API_UNITS,
         )
-
-
-class ProjectListResponse(PaginatedResponse):
-    results: list[Project]  # type: ignore
 
 
 class UsageDataPoint(Entity):
@@ -222,44 +268,49 @@ class CombinedUsageDataPoint(Entity):
 
 
 class CombinedUsage(Entity):
-    # Metric name to its unit, e.g. ``{"traffic": "bytes"}``.
+    # E.g. `{"traffic": "bytes"}`.
     units: dict[str, str]
     data: list[CombinedUsageDataPoint]
+
+
+class ModerationThresholdInfo(Entity):
+    category_id: int
+    # One of `ModerationFileType`.
+    file_type: str = ModerationFileType.IMAGE.value
+    threshold_percentage: Decimal
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class ModerationThreshold(RequestEntity):
     category_id: int
     # One of `ModerationFileType`.
     file_type: str = ModerationFileType.IMAGE.value
-    # 0 to 100, up to two decimal places.
     threshold_percentage: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
 
     @field_serializer("threshold_percentage")
     def _serialize_threshold(self, value: Decimal) -> str:
-        # The API takes the decimal as a string; `str()` keeps it exact.
-        return str(value)
+        # The API takes fixed-point only: `1E+2` -> `100`, `0E-5` -> `0.00`,
+        # `-0` -> `0`.
+        exponent = value.as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -2:
+            value = value.quantize(Decimal("0.01"))
+        return format(abs(value), "f")
 
     def to_payload(self) -> dict[str, Any]:
-        """The request body item: read-only timestamps are left out."""
-        return self.model_dump(
-            mode="json",
-            include={"category_id", "file_type", "threshold_percentage"},
-        )
+        return self.model_dump(mode="json")
 
 
 class ModerationThresholdsResponse(Response):
-    thresholds: list[ModerationThreshold]
+    thresholds: list[ModerationThresholdInfo]
 
 
 class ModerationCategory(Entity):
     id: int
     parent_id: int | None = None
     name: str
-    # Empty string if the category has no description.
     description: str = ""
-    # Depth of the category in the category tree, starting at 1.
+    # Depth in the category tree, from 1.
     level: int
 
 

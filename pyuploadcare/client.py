@@ -87,9 +87,8 @@ class Uploadcare:
           key pair; ``set_access_token()`` replaces it for both. Uploads are
           not signed, so ``secret_key`` is not needed. CDN requests never
           carry the token. It also authorizes ``account_project_api``.
-        - account_project_api_base: Account-scoped Project API base url.
-          Defaults to ``api_base``: the Project API is served by the same
-          host.
+        - account_project_api_base: ``account_project_api`` base URL.
+          Defaults to ``api_base``.
         - transport: httpx2 transport for REST, Upload, CDN and
           account-scoped Project API requests. Pass one shared instance to
           make many short-lived clients (e.g. one per caller token) reuse a
@@ -239,16 +238,9 @@ class Uploadcare:
 
     @property
     def account_project_api(self) -> AccountProjectAPIClient:
-        """Account-scoped Project API client.
+        """Project API client for every project of the token's user.
 
-        Unlike ``project_api``, which is scoped to the client's project, it
-        manages every project the token's user owns or is a team member of::
-
-            >>> uploadcare = Uploadcare(public_key='<public-key>',
-            ...                         oauth_token='<access-token>')
-            >>> uploadcare.account_project_api.list_projects()
-
-        Only available when the client was created with ``oauth_token``.
+        Needs ``oauth_token``.
         """
         if self._account_project_api is None:
             raise ValueError(

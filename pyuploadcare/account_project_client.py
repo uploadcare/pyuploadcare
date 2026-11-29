@@ -13,6 +13,7 @@ from pyuploadcare.api.account_project_api import (
     AccountProjectsAPI,
     AccountProjectUsageAPI,
     ProjectOrPubKey,
+    ThresholdPayload,
     validate_project_data,
 )
 from pyuploadcare.api.auth import AccessToken, UploadcareOAuth
@@ -20,10 +21,11 @@ from pyuploadcare.api.client import Client
 from pyuploadcare.api.project_entities import (
     CombinedUsage,
     ModerationCategory,
-    ModerationThreshold,
+    ModerationThresholdInfo,
     Project,
     ProjectFeatures,
     ProjectListResponse,
+    ProjectUpdate,
     UsageMetric,
     UsageMetricName,
 )
@@ -34,41 +36,24 @@ DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 
 
 class AccountProjectAPIClient:
-    """Account-scoped Project API client: manage the projects of an account.
+    """Project API client for every project of the OAuth token's user.
 
-    Not to be confused with ``Uploadcare.project_api``, which is scoped to
-    one project and its key pair. This client is authorized with an OAuth
-    access token issued for a user and works with every project the user owns
-    or is a team member of::
+    Unlike ``Uploadcare.project_api``, it is not tied to one project::
 
         >>> projects = AccountProjectAPIClient(token='<access-token>')
         >>> project = projects.create_project('Production')
-        >>> projects.update_project(project, is_search_index_allowed=True)
-
-    Refreshing the token is up to the caller; pass the new one with
-    ``set_access_token()``::
-
-        >>> projects.set_access_token('<new-access-token>')
-
-    ``Uploadcare`` created with ``oauth_token`` builds one of these as
-    ``Uploadcare.account_project_api``, sharing the token.
 
     Args:
-        - token: OAuth access token, or an ``AccessToken`` to share it with
-          other clients: replacing it through any of them applies to all.
-        - api_base: Project API base url. Defaults to the REST API base
-          url (``UPLOADCARE_API_BASE``): the Project API is served by the
-          same host. ``UPLOADCARE_PROJECT_API_BASE`` overrides it.
-        - verify_api_ssl: Verify Project API SSL certificate.
-        - retry_throttled: Amount of retries after throttling header received.
-        - user_agent_extension: Extra suffix to user agent to identify client.
-        - timeout: HTTP requests timeout. If not set, default socket timeout
-          is used.
-        - transport: httpx2 transport to send requests with, e.g. one shared
-          instance to reuse a single connection pool across clients. TLS is
-          configured on the transport, so ``verify_api_ssl`` is ignored when
-          it is set. The client never closes the transport.
-
+        - token: OAuth access token, or an ``AccessToken`` shared with other
+          clients.
+        - api_base: Project API base URL. Defaults to
+          ``UPLOADCARE_PROJECT_API_BASE``, then ``UPLOADCARE_API_BASE``.
+        - verify_api_ssl: Verify the SSL certificate.
+        - retry_throttled: Retries after a throttled response.
+        - user_agent_extension: User agent suffix.
+        - timeout: Request timeout. Defaults to the socket timeout.
+        - transport: httpx2 transport, e.g. shared between clients. Overrides
+          ``verify_api_ssl``. The client does not close it.
     """
 
     def __init__(
@@ -113,7 +98,7 @@ class AccountProjectAPIClient:
         self.meta_api = AccountProjectMetaAPI(client=self.http_client)
 
     def set_access_token(self, token: str) -> str:
-        """Replace the access token used for the following requests."""
+        """Replace the access token."""
         return self.auth.set_access_token(token)
 
     @staticmethod
@@ -122,9 +107,7 @@ class AccountProjectAPIClient:
         is_blocked: bool | None = None,
         is_search_index_allowed: bool | None = None,
         features: ProjectFeatures | dict[str, Any] | None = None,
-    ) -> Project:
-        # Arguments left as `None` are not set on the model, so they are not
-        # sent.
+    ) -> ProjectUpdate:
         fields: dict[str, Any] = {
             "name": name,
             "is_blocked": is_blocked,
@@ -140,11 +123,11 @@ class AccountProjectAPIClient:
         limit: int | None = None,
         request_limit: int | None = None,
     ) -> Iterator[Project]:
-        """Iterate over the projects available to the token's user.
+        """Iterate over projects.
 
         Args:
-            - limit: total number of projects to yield. ``None`` yields all.
-            - request_limit: number of projects per request (page), 1 to 100.
+            - limit: total number of projects; ``None`` for all.
+            - request_limit: page size, 1 to 100.
         """
         return self.projects_api.list(limit=limit, request_limit=request_limit)
 
@@ -152,39 +135,22 @@ class AccountProjectAPIClient:
         self,
         request_limit: int | None = None,
     ) -> ProjectListResponse:
-        """Get the first page of projects available to the token's user.
+        """First page of projects; ``request_limit`` is 1 to 100.
 
-        The page has ``results`` (``Project``), ``total``, ``per_page``,
-        ``next`` and ``previous``. ``next`` is ``None`` on the last page.
-
-        Usage example::
-
-            >>> page = projects.list_projects_page(request_limit=10)
-            >>> for project in page.results:
-            ...     print(project.pub_key, project.name)
-            >>> if page.next:
-            ...     page = projects.fetch_projects_page(page.next)
-
-        Args:
-            - request_limit: projects per page, 1 to 100.
+        Pass ``page.next`` to ``fetch_projects_page()`` for the next page.
         """
         return self.projects_api.list_page(request_limit=request_limit)
 
     def fetch_projects_page(self, next_url: str) -> ProjectListResponse:
-        """Get the page of projects that ``next_url`` points to.
-
-        ``next_url`` is the ``next`` or ``previous`` of a page from
-        ``list_projects_page()``. A URL outside the Project API origin raises
-        ``InvalidRequestError``.
-        """
+        """Page of projects at a page's ``next`` or ``previous`` URL."""
         return self.projects_api.fetch_page(next_url)
 
     def count_projects(self) -> int:
-        """Number of projects available to the token's user."""
+        """Number of projects."""
         return self.projects_api.count()
 
     def get_project(self, project: ProjectOrPubKey) -> Project:
-        """Get the settings of a project."""
+        """Get a project with its settings."""
         return self.projects_api.retrieve(project)
 
     def create_project(
@@ -194,10 +160,7 @@ class AccountProjectAPIClient:
         is_search_index_allowed: bool | None = None,
         features: ProjectFeatures | dict[str, Any] | None = None,
     ) -> Project:
-        """Create a project.
-
-        Project names are unique within an account.
-        """
+        """Create a project. Names are unique within an account."""
         data = self._project_data(
             name=name,
             is_blocked=is_blocked,
@@ -214,26 +177,10 @@ class AccountProjectAPIClient:
         is_search_index_allowed: bool | None = None,
         features: ProjectFeatures | dict[str, Any] | None = None,
     ) -> Project:
-        """Update project settings.
+        """Update the passed fields; in ``features``, only the set ones.
 
-        Only the passed arguments are changed, and within ``features`` only
-        the fields that were set: e.g. to turn off autostore and keep the
-        rest as is::
-
-            >>> projects.update_project(
-            ...     pub_key,
-            ...     features=ProjectFeatures(
-            ...         uploads=UploadsFeature(autostore=False),
-            ...     ),
-            ... )
-
-        Setting ``filesize_limit`` (in megabytes, 10^6 bytes) or
-        ``image_resolution_limit`` (in megapixels) to ``None`` explicitly
-        resets the limit to the plan's value.
-
-        The server rejects changes to features the owner's plan does not
-        include, so do not pass back the ``features`` returned by
-        ``get_project()``.
+        ``None`` for an upload limit resets it to the plan's value. Features
+        outside the owner's plan are rejected.
         """
         data = self._project_data(
             name=name,
@@ -246,7 +193,7 @@ class AccountProjectAPIClient:
         return self.projects_api.update(project, data)
 
     def delete_project(self, project: ProjectOrPubKey) -> None:
-        """Delete a project. Only the project owner can do this."""
+        """Delete a project. Only its owner can."""
         self.projects_api.delete(project)
 
     def get_usage(
@@ -255,11 +202,10 @@ class AccountProjectAPIClient:
         date_from: datetime,
         date_to: datetime,
     ) -> CombinedUsage:
-        """Daily traffic, storage and operations usage of a project.
+        """Daily usage of all metrics.
 
-        Only complete days of the last 90 days in UTC are available:
-        ``date_to`` must be before today. Dates are timezone-aware
-        datetimes; only their UTC date is sent.
+        Only complete UTC days of the last 90 are available. Dates must be
+        timezone-aware.
         """
         return self.usage_api.combined(project, date_from, date_to)
 
@@ -270,38 +216,27 @@ class AccountProjectAPIClient:
         date_from: datetime,
         date_to: datetime,
     ) -> UsageMetric:
-        """Daily usage of one metric: traffic, storage or operations."""
+        """Daily usage of one metric."""
         return self.usage_api.metric(project, metric, date_from, date_to)
 
     def get_moderation_thresholds(
         self, project: ProjectOrPubKey
-    ) -> list[ModerationThreshold]:
-        """Content moderation thresholds of a project."""
+    ) -> list[ModerationThresholdInfo]:
+        """Moderation thresholds of a project."""
         return self.moderation_api.get(project)
 
     def set_moderation_thresholds(
         self,
         project: ProjectOrPubKey,
-        thresholds: Iterable[ModerationThreshold | dict[str, Any]],
-    ) -> list[ModerationThreshold]:
-        """Replace all content moderation thresholds of a project.
-
-        Thresholds not included are deleted::
-
-            >>> projects.set_moderation_thresholds(pub_key, [
-            ...     ModerationThreshold(category_id=4,
-            ...                         threshold_percentage="30.5"),
-            ... ])
-        """
+        thresholds: Iterable[ThresholdPayload],
+    ) -> list[ModerationThresholdInfo]:
+        """Replace all moderation thresholds; omitted ones are deleted."""
         return self.moderation_api.set(project, thresholds)
 
     def list_moderation_categories(self) -> list[ModerationCategory]:
-        """Available content moderation categories.
-
-        Their ids are what ``ModerationThreshold.category_id`` takes.
-        """
+        """Moderation categories for ``ModerationThreshold.category_id``."""
         return self.meta_api.moderation_categories()
 
     def list_mime_types(self) -> list[str]:
-        """MIME types accepted by MIME type filtering."""
+        """MIME types for ``mime_type_filtering``."""
         return self.meta_api.mime_types()

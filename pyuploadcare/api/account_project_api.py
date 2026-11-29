@@ -1,10 +1,4 @@
-"""Account-scoped Project API endpoints.
-
-The Project API is scoped to an account, not to a project: it works with
-every project the user owns or is a team member of, where the REST API works
-with one project. Requests are authorized with the user's OAuth access token
-(``pyuploadcare.api.auth.UploadcareOAuth``).
-"""
+"""Project API endpoints for every project of the OAuth token's user."""
 
 import re
 from collections.abc import Iterable, Iterator
@@ -23,9 +17,11 @@ from pyuploadcare.api.project_entities import (
     ModerationCategoriesResponse,
     ModerationCategory,
     ModerationThreshold,
+    ModerationThresholdInfo,
     ModerationThresholdsResponse,
     Project,
     ProjectListResponse,
+    ProjectUpdate,
     UsageMetric,
     UsageMetricName,
 )
@@ -34,15 +30,14 @@ from pyuploadcare.exceptions import InvalidParamError
 from pyuploadcare.helpers import ensure_aware_datetime
 
 
-# Maximum page size of the list endpoints.
 PROJECT_API_MAX_PAGE_SIZE = 100
 
-# Characters the server accepts in a project public key.
 RE_PUB_KEY: Pattern[str] = re.compile(r"\w+\Z", re.ASCII)
 
 
 ProjectOrPubKey = Project | str
-ProjectPayload = Project | dict[str, Any]
+ProjectPayload = ProjectUpdate | dict[str, Any]
+ThresholdPayload = ModerationThreshold | ModerationThresholdInfo | dict[str, Any]
 
 
 def _pub_key(project: ProjectOrPubKey) -> str:
@@ -55,20 +50,22 @@ def _pub_key(project: ProjectOrPubKey) -> str:
     return project
 
 
-def validate_project_data(data: ProjectPayload) -> Project:
-    """Validate request data as a ``Project``.
-
-    A dict is validated strictly: a misspelled key raises an error rather
-    than being dropped.
-    """
-    if isinstance(data, Project):
+def validate_project_data(data: ProjectPayload) -> ProjectUpdate:
+    """Validate data as ``ProjectUpdate``; unknown keys raise."""
+    if isinstance(data, ProjectUpdate):
         return data
+    if isinstance(data, Project):
+        raise InvalidParamError(
+            "a `Project` returned by the API can not be sent back: pass a"
+            " `ProjectUpdate` or a dict with just the fields to change"
+        )
     if not isinstance(data, dict):
         raise InvalidParamError(
-            f"project data must be a `Project` or a dict, got {type(data).__name__}"
+            "project data must be a `ProjectUpdate` or a dict,"
+            f" got {type(data).__name__}"
         )
     try:
-        return Project.model_validate(data, extra="forbid")
+        return ProjectUpdate.model_validate(data)
     except ValidationError as exc:
         raise InvalidParamError(f"Invalid project data: {exc}") from exc
 
@@ -77,11 +74,11 @@ def _project_payload(data: ProjectPayload) -> dict[str, Any]:
     return validate_project_data(data).to_payload()
 
 
-def _validate_threshold(
-    item: ModerationThreshold | dict[str, Any],
-) -> ModerationThreshold:
+def _validate_threshold(item: ThresholdPayload) -> ModerationThreshold:
+    if isinstance(item, ModerationThresholdInfo):
+        item = item.model_dump(include=set(ModerationThreshold.model_fields))
     try:
-        return ModerationThreshold.model_validate(item, extra="forbid")
+        return ModerationThreshold.model_validate(item)
     except ValidationError as exc:
         raise InvalidParamError(
             f"Invalid moderation threshold {item!r}: {exc}"
@@ -101,12 +98,6 @@ def _check_page_limits(limit: int | None, request_limit: int | None) -> None:
 
 
 class AccountProjectAPIBase(API):
-    """Base for Project API endpoints.
-
-    Takes only the HTTP client, which carries the OAuth access token. Project
-    API requests need no project key pair.
-    """
-
     resource_type = "projects"
     resource_id_pattern = RE_PUB_KEY
 
@@ -118,9 +109,6 @@ class AccountProjectAPIBase(API):
         raw_resource: dict[str, Any],
         response_class: type[ResponseOrEntity],
     ) -> ResponseOrEntity:
-        # Request models forbid unknown fields; a response may carry fields
-        # added on the server later, so they are ignored here. Upload limits
-        # come in bytes and pixels and are converted to MB and megapixels.
         return TypeAdapter(response_class).validate_python(
             raw_resource, extra="ignore", context=API_UNITS
         )
@@ -173,11 +161,11 @@ class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
         limit: int | None = None,
         request_limit: int | None = None,
     ) -> Iterator[Project]:
-        """Iterate over the projects available to the token's user.
+        """Iterate over projects.
 
         Args:
-            - limit: total number of projects to yield. ``None`` yields all.
-            - request_limit: number of projects per request (page), 1 to 100.
+            - limit: total number of projects; ``None`` for all.
+            - request_limit: page size, 1 to 100.
         """
         _check_page_limits(limit, request_limit)
         url = self._build_url(query_parameters=self._page_query(request_limit))
@@ -187,17 +175,13 @@ class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
         self,
         request_limit: int | None = None,
     ) -> ProjectListResponse:
-        """Return the first page of projects available to the token's user.
-
-        Args:
-            - request_limit: number of projects per page, 1 to 100.
-        """
+        """First page of projects; ``request_limit`` is 1 to 100."""
         _check_page_limits(None, request_limit)
         page = super().list_page(request_limit=request_limit)
         return cast(ProjectListResponse, page)
 
     def fetch_page(self, next_url: str) -> ProjectListResponse:
-        """Return the page of projects that ``next_url`` points to."""
+        """Page of projects at ``next_url``."""
         return cast(ProjectListResponse, super().fetch_page(next_url))
 
     def count(self) -> int:
@@ -226,10 +210,6 @@ class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
         return cast(Project, response)
 
     def update(self, project: ProjectOrPubKey, data: ProjectPayload) -> Project:
-        """Change only the fields present in ``data``.
-
-        The Project API updates projects with ``POST``.
-        """
         payload = _project_payload(data)
         url = self._project_url(project)
         response_class = self._get_response_class("update")
@@ -238,17 +218,14 @@ class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
         return cast(Project, response)
 
     def delete(self, project: ProjectOrPubKey) -> None:
-        """Delete a project. Only the project owner can do this."""
         self._client.delete(self._project_url(project))
 
 
 class AccountProjectUsageAPI(AccountProjectAPIBase):
-    """Daily usage statistics of a project.
+    """Daily usage of a project.
 
-    Dates are timezone-aware datetimes; only their UTC date is sent. The
-    server only serves
-    complete days of the last 90 days in UTC: ``date_to`` must be earlier
-    than today, and ``date_from`` no more than 90 days back, today included.
+    Only complete UTC days of the last 90 are available. Dates must be
+    timezone-aware.
     """
 
     response_classes = {
@@ -259,7 +236,6 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
     @staticmethod
     def _date_range(date_from: datetime, date_to: datetime) -> dict[str, str]:
         try:
-            # The server counts days in UTC.
             from_, to = (
                 ensure_aware_datetime(value).astimezone(timezone.utc).date()
                 for value in (date_from, date_to)
@@ -281,7 +257,7 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
         date_from: datetime,
         date_to: datetime,
     ) -> CombinedUsage:
-        """All metrics (traffic, storage, operations) day by day."""
+        """All metrics by day."""
         url = self._project_url(
             project,
             suffix="usage",
@@ -299,11 +275,7 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
         date_from: datetime,
         date_to: datetime,
     ) -> UsageMetric:
-        """One metric day by day.
-
-        ``operations`` is only available when the owner's plan includes it,
-        otherwise the server responds with 404.
-        """
+        """One metric by day. ``operations`` needs a plan that includes it."""
         try:
             metric_name = UsageMetricName(metric).value
         except ValueError:
@@ -324,10 +296,7 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
 
 
 class AccountProjectModerationAPI(AccountProjectAPIBase):
-    """Content moderation thresholds of a project.
-
-    Requires the unsafe content detection feature on the owner's plan.
-    """
+    """Moderation thresholds. Need unsafe content detection on the plan."""
 
     response_classes = {
         "get": ModerationThresholdsResponse,
@@ -338,7 +307,7 @@ class AccountProjectModerationAPI(AccountProjectAPIBase):
 
     @staticmethod
     def _thresholds_payload(
-        thresholds: Iterable[ModerationThreshold | dict[str, Any]],
+        thresholds: Iterable[ThresholdPayload],
     ) -> list[dict[str, Any]]:
         if isinstance(thresholds, (dict, str, bytes)):
             raise InvalidParamError("`thresholds` must be a collection of thresholds")
@@ -356,7 +325,7 @@ class AccountProjectModerationAPI(AccountProjectAPIBase):
             payload.append(threshold.to_payload())
         return payload
 
-    def get(self, project: ProjectOrPubKey) -> list[ModerationThreshold]:
+    def get(self, project: ProjectOrPubKey) -> list[ModerationThresholdInfo]:
         url = self._project_url(project, suffix=self._SUFFIX)
         response_class = self._get_response_class("get")
         json_response = self._client.get(url).json()
@@ -366,13 +335,9 @@ class AccountProjectModerationAPI(AccountProjectAPIBase):
     def set(
         self,
         project: ProjectOrPubKey,
-        thresholds: Iterable[ModerationThreshold | dict[str, Any]],
-    ) -> list[ModerationThreshold]:
-        """Replace all moderation thresholds of a project.
-
-        Thresholds not included are deleted, so an empty collection clears
-        them all.
-        """
+        thresholds: Iterable[ThresholdPayload],
+    ) -> list[ModerationThresholdInfo]:
+        """Replace all thresholds; an empty collection clears them."""
         payload = self._thresholds_payload(thresholds)
         url = self._project_url(project, suffix=self._SUFFIX)
         response_class = self._get_response_class("set")
@@ -382,8 +347,6 @@ class AccountProjectModerationAPI(AccountProjectAPIBase):
 
 
 class AccountProjectMetaAPI(AccountProjectAPIBase):
-    """MIME types and moderation categories."""
-
     resource_type = "meta"
     response_classes = {
         "mime_types": MimeTypesResponse,
@@ -391,7 +354,7 @@ class AccountProjectMetaAPI(AccountProjectAPIBase):
     }
 
     def mime_types(self) -> list[str]:
-        """MIME types accepted by ``mime_type_filtering``, sorted."""
+        """MIME types for ``mime_type_filtering``."""
         url = self._build_url(suffix="mime/types")
         response_class = self._get_response_class("mime_types")
         json_response = self._client.get(url).json()
@@ -399,11 +362,7 @@ class AccountProjectMetaAPI(AccountProjectAPIBase):
         return cast(MimeTypesResponse, response).mime_types
 
     def moderation_categories(self) -> list[ModerationCategory]:
-        """The moderation category tree, flattened.
-
-        Category ids are what ``ModerationThreshold.category_id`` takes;
-        ``parent_id`` and ``level`` describe the tree.
-        """
+        """Moderation categories as a flat list of the tree."""
         url = self._build_url(suffix="moderation/categories")
         response_class = self._get_response_class("moderation_categories")
         json_response = self._client.get(url).json()
