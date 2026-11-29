@@ -45,8 +45,7 @@ class AddonRemoveBGExecutionParams(AddonExecutionParams):
     crop: bool | None = Field(
         None,
         description=(
-            "Whether to crop off all empty regions. "
-            "Defaults to false when omitted."
+            "Whether to crop off all empty regions. Defaults to false when omitted."
         ),
     )
     bg_color: str | None = Field(
@@ -59,9 +58,7 @@ class AddonRemoveBGExecutionParams(AddonExecutionParams):
     )
     channels: Literal["rgba", "alpha"] | None = Field(
         None,
-        description=(
-            "Finalized image as rgba (the default) or an alpha mask."
-        ),
+        description=("Finalized image as rgba (the default) or an alpha mask."),
     )
 
 
