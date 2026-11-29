@@ -23,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking**: `AddonRemoveBGExecutionParams` now accepts `crop`, `bg_color`,
   and `channels`. (`crop_margin`, `scale`, `add_shadow`, `type_level`, `type`,
   `semitransparency`, `roi`, `position`) are removed with no replacement.
+- **Breaking**: `UploadcareAuth` and `UploadcareSimpleAuth` no longer set the
+  `Accept` header. If you use these auth classes with your own client, send
+  `Accept: application/vnd.uploadcare-v0.7+json`.
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 
