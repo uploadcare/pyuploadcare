@@ -83,6 +83,34 @@ class UploadcareAuth(UploadcareSimpleAuth):
         return f"Uploadcare {credentials}"
 
 
+class AccessToken:
+    """Mutable holder of an OAuth access token.
+
+    Auth objects that share one holder always send the same token:
+    replacing it through any of them applies to all.
+    """
+
+    def __init__(self, value: str | bytes) -> None:
+        self._value = self._validate(value)
+
+    @staticmethod
+    def _validate(value: str | bytes | None) -> str:
+        if isinstance(value, bytes):
+            value = to_str(value)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("access token must be a non-empty string")
+        return value.strip()
+
+    @property
+    def value(self) -> str:
+        return self._value
+
+    def set(self, value: str | bytes) -> str:
+        """Replace the token and return the new one."""
+        self._value = self._validate(value)
+        return self._value
+
+
 class UploadcareOAuth(AuthBase):
     """OAuth 2.0 access token auth: ``Authorization: Bearer <token>``.
 
@@ -105,34 +133,29 @@ class UploadcareOAuth(AuthBase):
 
     def __init__(
         self,
-        access_token: str | bytes,
+        access_token: str | bytes | AccessToken,
         public_key: str | None = None,
     ) -> None:
-        self._access_token = self._validate_token(access_token)
+        self.token = (
+            access_token
+            if isinstance(access_token, AccessToken)
+            else AccessToken(access_token)
+        )
         self.public_key = public_key
-
-    @staticmethod
-    def _validate_token(access_token: str | bytes | None) -> str:
-        if isinstance(access_token, bytes):
-            access_token = to_str(access_token)
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError("access token must be a non-empty string")
-        return access_token.strip()
 
     @property
     def access_token(self) -> str:
-        return self._access_token
+        return self.token.value
 
     def set_access_token(self, access_token: str | bytes) -> str:
         """Replace the access token and return the new one.
 
         Requests already in flight keep the token they were sent with.
         """
-        self._access_token = self._validate_token(access_token)
-        return self._access_token
+        return self.token.set(access_token)
 
     def auth_flow(self, request: Request) -> Generator[Request, Response, None]:
-        request.headers["Authorization"] = f"Bearer {self._access_token}"
+        request.headers["Authorization"] = f"Bearer {self.token.value}"
         if self.public_key:
             request.headers[self.PUBLIC_KEY_HEADER] = self.public_key
         yield request

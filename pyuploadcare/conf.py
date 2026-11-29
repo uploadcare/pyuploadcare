@@ -28,9 +28,11 @@ api_version = "0.7"
 api_base = os.getenv("UPLOADCARE_API_BASE", DEFAULT_API_BASE)
 upload_base = os.getenv("UPLOADCARE_UPLOAD_BASE", DEFAULT_UPLOAD_BASE)
 
-# OAuth access token. When set, it authorizes the REST and Upload APIs
-# instead of the project key pair.
+# OAuth access token for the Project API and, when set, for the REST and
+# Upload APIs instead of the project key pair.
 oauth_token = os.getenv("UPLOADCARE_OAUTH_TOKEN")
+
+project_api_base = os.getenv("UPLOADCARE_PROJECT_API_BASE")
 _forced_cdn_base = os.getenv("UPLOADCARE_CDN_BASE")
 
 if _forced_cdn_base:

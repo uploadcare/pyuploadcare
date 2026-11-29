@@ -10,6 +10,7 @@ from uuid import UUID
 from httpx2 import BaseTransport
 
 from pyuploadcare import File, FileGroup, FileList, GroupList, conf
+from pyuploadcare.account_project_client import AccountProjectAPIClient
 from pyuploadcare.api import (
     AddonsAPI,
     DocumentConvertAPI,
@@ -23,7 +24,7 @@ from pyuploadcare.api import (
     WebhooksAPI,
 )
 from pyuploadcare.api.api import URLAPI
-from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare.api.auth import AccessToken, UploadcareAuth, UploadcareOAuth
 from pyuploadcare.api.client import Client
 from pyuploadcare.api.entities import (
     FileSearchInfo,
@@ -85,15 +86,18 @@ class Uploadcare:
           the public key in ``X-Uploadcare-Pub-Key``) instead of the project
           key pair; ``set_access_token()`` replaces it for both. Uploads are
           not signed, so ``secret_key`` is not needed. CDN requests never
-          carry the token.
-        - transport: httpx2 transport for REST, Upload and CDN requests.
-          Pass one shared instance to make many short-lived clients (e.g.
-          one per caller token) reuse a single connection pool::
+          carry the token. It also authorizes ``account_project_api``.
+        - account_project_api_base: ``account_project_api`` base URL.
+          Defaults to ``api_base``.
+        - transport: httpx2 transport for REST, Upload, CDN and
+          account-scoped Project API requests. Pass one shared instance to
+          make many short-lived clients (e.g. one per caller token) reuse a
+          single connection pool::
 
               >>> _TRANSPORT = httpx2.HTTPTransport(
               ...     limits=httpx2.Limits(max_connections=200),
               ... )
-              >>> Uploadcare(..., transport=_TRANSPORT)
+              >>> Uploadcare(..., oauth_token=token, transport=_TRANSPORT)
 
           TLS is configured on the transport, so ``verify_api_ssl`` and
           ``verify_upload_ssl`` are ignored when it is set. The client never
@@ -122,6 +126,7 @@ class Uploadcare:
         auth_class: type[UploadcareAuth] = UploadcareAuth,
         secure_url_builder: BaseSecureUrlBuilder | None = None,
         oauth_token: str | None = conf.oauth_token,
+        account_project_api_base: str | None = conf.project_api_base,
         transport: BaseTransport | None = None,
     ):
         if not public_key:
@@ -149,17 +154,25 @@ class Uploadcare:
 
         self.timeout = timeout
 
-        # One instance for the REST and Upload clients, so that replacing the
-        # token applies to both at once.
-        self.oauth: UploadcareOAuth | None = (
-            UploadcareOAuth(oauth_token, public_key=public_key) if oauth_token else None
-        )
+        self.oauth: UploadcareOAuth | None = None
+        self._account_project_api: AccountProjectAPIClient | None = None
+        rest_auth: UploadcareAuth | UploadcareOAuth
 
-        rest_auth: UploadcareAuth | UploadcareOAuth = (
-            self.oauth
-            if self.oauth is not None
-            else auth_class(public_key, secret_key, self.api_version)  # type: ignore
-        )
+        if oauth_token:
+            access_token = AccessToken(oauth_token)
+            self.oauth = UploadcareOAuth(access_token, public_key=public_key)
+            rest_auth = self.oauth
+            self._account_project_api = AccountProjectAPIClient(
+                token=access_token,
+                api_base=account_project_api_base or api_base,
+                verify_api_ssl=verify_api_ssl,
+                retry_throttled=retry_throttled,
+                user_agent_extension=user_agent_extension,
+                timeout=timeout,
+                transport=transport,
+            )
+        else:
+            rest_auth = auth_class(public_key, secret_key, self.api_version)  # type: ignore
 
         self.rest_client = Client(
             base_url=api_base,
@@ -222,6 +235,19 @@ class Uploadcare:
         self.tags_api = TagsAPI(client=self.rest_client, **api_config)  # type: ignore
         self.addons_api = AddonsAPI(client=self.rest_client, **api_config)  # type: ignore
         self.url_api = URLAPI(client=self.cdn_client, **api_config)
+
+    @property
+    def account_project_api(self) -> AccountProjectAPIClient:
+        """Project API client for every project of the token's user.
+
+        Needs ``oauth_token``.
+        """
+        if self._account_project_api is None:
+            raise ValueError(
+                "the account-scoped Project API needs an OAuth access token: "
+                "pass `oauth_token`"
+            )
+        return self._account_project_api
 
     def file(
         self,
@@ -1156,7 +1182,8 @@ class Uploadcare:
     def set_access_token(self, token: str) -> str:
         """Replace the OAuth access token used for the following requests.
 
-        Only available when the client was created with ``oauth_token``.
+        Applies to the REST, Upload and account-scoped Project APIs. Only
+        available when the client was created with ``oauth_token``.
         """
         if self.oauth is None:
             raise ValueError(

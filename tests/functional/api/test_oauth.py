@@ -6,8 +6,8 @@ import sys
 import httpx2
 import pytest
 
-from pyuploadcare import Uploadcare
-from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare import AccountProjectAPIClient, Uploadcare
+from pyuploadcare.api.auth import AccessToken, UploadcareAuth, UploadcareOAuth
 from pyuploadcare.api.client import Client
 from pyuploadcare.exceptions import AuthenticationError
 
@@ -97,6 +97,30 @@ def test_401_is_not_retried():
     assert server.tokens == ["old"]
 
 
+# AccountProjectAPIClient
+
+
+def test_project_client_set_access_token(make_project_client):
+    server = TokenServer("new")
+    projects = make_project_client(server, token="old")
+
+    assert projects.set_access_token("new") == "new"
+    assert list(projects.list_projects()) == []
+
+    assert projects.auth.access_token == "new"
+    assert server.tokens == ["new"]
+
+
+def test_project_client_sends_json_accept_header(make_project_client):
+    server = TokenServer("token")
+    projects = make_project_client(server, token="token")
+
+    list(projects.list_projects())
+
+    assert server.requests[0].headers["Accept"] == "application/json"
+    assert server.requests[0].headers["Authorization"] == "Bearer token"
+
+
 # Uploadcare
 
 
@@ -126,20 +150,7 @@ class RecordingTransport:
         return httpx2.Response(200, json={})
 
 
-def make_uploadcare(transport: RecordingTransport, **kwargs) -> Uploadcare:
-    uploadcare = Uploadcare(
-        public_key="demopublickey", secret_key="demosecretkey", **kwargs
-    )
-    for client in (
-        uploadcare.rest_client,
-        uploadcare.upload_client,
-        uploadcare.cdn_client,
-    ):
-        client._transport = httpx2.MockTransport(transport)
-    return uploadcare
-
-
-def test_uploadcare_keeps_key_pair_auth_without_oauth_token():
+def test_uploadcare_keeps_key_pair_auth_without_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token=None)
 
@@ -152,14 +163,14 @@ def test_uploadcare_keeps_key_pair_auth_without_oauth_token():
     assert headers["Accept"] == "application/vnd.uploadcare-v0.7+json"
 
 
-def test_uploadcare_set_access_token_requires_oauth():
+def test_uploadcare_set_access_token_requires_oauth(make_uploadcare):
     uploadcare = make_uploadcare(RecordingTransport(), oauth_token=None)
 
     with pytest.raises(ValueError):
         uploadcare.set_access_token("token")
 
 
-def test_uploadcare_rest_api_uses_oauth_token():
+def test_uploadcare_rest_api_uses_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -171,7 +182,7 @@ def test_uploadcare_rest_api_uses_oauth_token():
     assert headers["Accept"] == "application/vnd.uploadcare-v0.7+json"
 
 
-def test_uploadcare_upload_api_uses_oauth_token():
+def test_uploadcare_upload_api_uses_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -180,7 +191,7 @@ def test_uploadcare_upload_api_uses_oauth_token():
     assert transport.requests[0].headers["Authorization"] == "Bearer token"
 
 
-def test_uploadcare_cdn_never_gets_oauth_token():
+def test_uploadcare_cdn_never_gets_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -192,7 +203,7 @@ def test_uploadcare_cdn_never_gets_oauth_token():
     assert "Authorization" not in transport.requests[0].headers
 
 
-def test_uploadcare_set_access_token_applies_to_rest_and_upload():
+def test_uploadcare_set_access_token_applies_to_rest_and_upload(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="old")
 
@@ -206,7 +217,7 @@ def test_uploadcare_set_access_token_applies_to_rest_and_upload():
     ]
 
 
-def test_multipart_chunks_never_get_oauth_token():
+def test_multipart_chunks_never_get_oauth_token(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -219,10 +230,11 @@ def test_multipart_chunks_never_get_oauth_token():
     assert "Authorization" not in request.headers
 
 
-def test_uploadcare_reads_uploadcare_oauth_token_env():
+def test_both_clients_read_uploadcare_oauth_token_env():
     # Settings are read at import time, hence a fresh interpreter.
     code = (
-        "from pyuploadcare import Uploadcare; "
+        "from pyuploadcare import AccountProjectAPIClient, Uploadcare; "
+        "print(AccountProjectAPIClient().auth.access_token); "
         "print(Uploadcare(public_key='pub').oauth.access_token)"
     )
     env = {**os.environ, "UPLOADCARE_OAUTH_TOKEN": "from-env"}
@@ -235,7 +247,73 @@ def test_uploadcare_reads_uploadcare_oauth_token_env():
         check=True,
     ).stdout
 
-    assert output.split() == ["from-env"]
+    assert output.split() == ["from-env", "from-env"]
+
+
+@pytest.mark.parametrize(
+    "env,expected",
+    [
+        (
+            {"UPLOADCARE_API_BASE": "https://staging.example/"},
+            "https://staging.example/",
+        ),
+        (
+            {
+                "UPLOADCARE_API_BASE": "https://staging.example/",
+                "UPLOADCARE_PROJECT_API_BASE": "https://projects.example/",
+            },
+            "https://projects.example/",
+        ),
+    ],
+)
+def test_project_api_base_follows_api_base_env(env, expected):
+    # Settings are read at import time, hence a fresh interpreter.
+    code = (
+        "from pyuploadcare import AccountProjectAPIClient, Uploadcare; "
+        "print(AccountProjectAPIClient(token='t').api_base); "
+        "print(Uploadcare(public_key='pub', oauth_token='t')"
+        ".account_project_api.api_base)"
+    )
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("UPLOADCARE_API_BASE", "UPLOADCARE_PROJECT_API_BASE")
+    }
+
+    output = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert output.split() == [expected, expected]
+
+
+def test_uploadcare_account_project_api_follows_api_base(make_uploadcare):
+    server = TokenServer("token")
+    uploadcare = make_uploadcare(
+        server, oauth_token="token", api_base="https://staging.example/"
+    )
+
+    list(uploadcare.account_project_api.list_projects())
+
+    assert server.requests[0].url.host == "staging.example"
+
+
+def test_uploadcare_account_project_api_base_overrides_api_base(make_uploadcare):
+    server = TokenServer("token")
+    uploadcare = make_uploadcare(
+        server,
+        oauth_token="token",
+        api_base="https://staging.example/",
+        account_project_api_base="https://projects.example/",
+    )
+
+    list(uploadcare.account_project_api.list_projects())
+
+    assert server.requests[0].url.host == "projects.example"
 
 
 def test_sets_public_key_header_when_given():
@@ -248,7 +326,16 @@ def test_sets_public_key_header_when_given():
     assert headers["X-Uploadcare-Pub-Key"] == "pub"
 
 
-def test_uploadcare_rest_and_upload_send_public_key_header():
+def test_project_client_sends_no_public_key_header(make_project_client):
+    server = TokenServer("token")
+    projects = make_project_client(server, token="token")
+
+    list(projects.list_projects())
+
+    assert "X-Uploadcare-Pub-Key" not in server.requests[0].headers
+
+
+def test_uploadcare_rest_and_upload_send_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -261,7 +348,7 @@ def test_uploadcare_rest_and_upload_send_public_key_header():
     ]
 
 
-def test_uploadcare_cdn_and_chunks_send_no_public_key_header():
+def test_uploadcare_cdn_and_chunks_send_no_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -276,7 +363,7 @@ def test_uploadcare_cdn_and_chunks_send_no_public_key_header():
         assert "X-Uploadcare-Pub-Key" not in request.headers
 
 
-def test_uploadcare_key_pair_mode_sends_no_public_key_header():
+def test_uploadcare_key_pair_mode_sends_no_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token=None)
 
@@ -292,15 +379,11 @@ def upload_one(uploadcare: Uploadcare) -> None:
 
 
 @pytest.mark.parametrize("secret_key", ["demosecretkey", None])
-def test_uploadcare_oauth_uploads_are_not_signed(secret_key):
+def test_uploadcare_oauth_uploads_are_not_signed(secret_key, make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey",
-        secret_key=secret_key,
-        signed_uploads=True,
-        oauth_token="token",
+    uploadcare = make_uploadcare(
+        transport, secret_key=secret_key, signed_uploads=True, oauth_token="token"
     )
-    uploadcare.upload_client._transport = httpx2.MockTransport(transport)
 
     upload_one(uploadcare)
 
@@ -312,15 +395,9 @@ def test_uploadcare_oauth_uploads_are_not_signed(secret_key):
     assert 'name="UPLOADCARE_PUB_KEY"' in body
 
 
-def test_uploadcare_key_pair_uploads_are_still_signed():
+def test_uploadcare_key_pair_uploads_are_still_signed(make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey",
-        secret_key="demosecretkey",
-        signed_uploads=True,
-        oauth_token=None,
-    )
-    uploadcare.upload_client._transport = httpx2.MockTransport(transport)
+    uploadcare = make_uploadcare(transport, signed_uploads=True, oauth_token=None)
 
     upload_one(uploadcare)
 
@@ -329,16 +406,112 @@ def test_uploadcare_key_pair_uploads_are_still_signed():
     assert 'name="expire"' in body
 
 
-def test_uploadcare_rest_api_needs_no_secret_key_with_oauth():
+def test_uploadcare_rest_api_needs_no_secret_key_with_oauth(make_uploadcare):
     transport = RecordingTransport()
-    uploadcare = Uploadcare(
-        public_key="demopublickey", secret_key=None, oauth_token="token"
-    )
-    uploadcare.rest_client._transport = httpx2.MockTransport(transport)
+    uploadcare = make_uploadcare(transport, secret_key=None, oauth_token="token")
 
     uploadcare.tags_api.get(FILE_UUID)
 
     assert transport.requests[0].headers["Authorization"] == "Bearer token"
+
+
+# Uploadcare.account_project_api
+
+
+def test_uploadcare_account_project_api_requires_oauth(make_uploadcare):
+    uploadcare = make_uploadcare(RecordingTransport(), oauth_token=None)
+
+    with pytest.raises(ValueError):
+        uploadcare.account_project_api
+
+
+def test_uploadcare_account_project_api_uses_oauth_token_without_public_key(
+    make_uploadcare,
+):
+    server = TokenServer("token")
+    uploadcare = make_uploadcare(
+        server,
+        oauth_token="token",
+        account_project_api_base="https://projects.example/",
+    )
+    projects = uploadcare.account_project_api
+
+    assert list(projects.list_projects()) == []
+
+    request = server.requests[0]
+    assert request.url.host == "projects.example"
+    assert request.headers["Authorization"] == "Bearer token"
+    assert request.headers["Accept"] == "application/json"
+    assert "X-Uploadcare-Pub-Key" not in request.headers
+
+
+def test_uploadcare_set_access_token_applies_to_account_project_api(make_uploadcare):
+    server = TokenServer("new")
+    transport = RecordingTransport()
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "projects.example":
+            return server(request)
+        return transport(request)
+
+    uploadcare = make_uploadcare(
+        route, oauth_token="old", account_project_api_base="https://projects.example/"
+    )
+    projects = uploadcare.account_project_api
+
+    assert uploadcare.set_access_token("new") == "new"
+    uploadcare.tags_api.get(FILE_UUID)
+    list(projects.list_projects())
+
+    assert transport.requests[0].headers["Authorization"] == "Bearer new"
+    assert server.tokens == ["new"]
+
+
+@pytest.mark.parametrize(
+    "replace",
+    [
+        lambda uploadcare: uploadcare.set_access_token("new"),
+        lambda uploadcare: uploadcare.oauth.set_access_token("new"),
+        lambda uploadcare: uploadcare.account_project_api.set_access_token("new"),
+    ],
+    ids=["uploadcare", "oauth", "account_project_api"],
+)
+def test_uploadcare_token_is_one_for_all_clients(replace, make_uploadcare):
+    server = TokenServer("new")
+    transport = RecordingTransport()
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "projects.example":
+            return server(request)
+        return transport(request)
+
+    uploadcare = make_uploadcare(
+        route, oauth_token="old", account_project_api_base="https://projects.example/"
+    )
+
+    replace(uploadcare)
+    uploadcare.tags_api.get(FILE_UUID)
+    upload_one(uploadcare)
+    list(uploadcare.account_project_api.list_projects())
+
+    assert [r.headers["Authorization"] for r in transport.requests] == [
+        "Bearer new",
+        "Bearer new",
+    ]
+    assert server.tokens == ["new"]
+
+
+def test_access_token_can_be_shared_between_clients(make_project_client):
+    server = TokenServer("new")
+    token = AccessToken("old")
+    first = make_project_client(server, token=token)
+    second = make_project_client(server, token=token)
+
+    first.set_access_token("new")
+    list(second.list_projects())
+
+    assert second.auth.access_token == "new"
+    assert server.tokens == ["new"]
 
 
 # Shared transport
@@ -356,13 +529,29 @@ def test_uploadcare_clients_share_given_transport():
             uploadcare.rest_client,
             uploadcare.upload_client,
             uploadcare.cdn_client,
+            uploadcare.account_project_api.http_client,
         ):
             assert client._transport is shared
 
     first.tags_api.get(FILE_UUID)
     second.tags_api.get(FILE_UUID)
+    first.account_project_api.get_project("pub1")
 
     assert [r.headers["Authorization"] for r in recorder.requests] == [
         "Bearer token1",
         "Bearer token2",
+        "Bearer token1",
     ]
+    assert recorder.requests[-1].url.path == "/projects/pub1/"
+    assert "X-Uploadcare-Pub-Key" not in recorder.requests[-1].headers
+
+
+def test_project_client_uses_given_transport():
+    server = TokenServer("token")
+    shared = httpx2.MockTransport(server)
+
+    projects = AccountProjectAPIClient(token="token", transport=shared)
+
+    assert projects.http_client._transport is shared
+    assert list(projects.list_projects()) == []
+    assert server.tokens == ["token"]
