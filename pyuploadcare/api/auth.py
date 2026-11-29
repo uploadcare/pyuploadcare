@@ -25,11 +25,6 @@ class UploadcareSimpleAuth(AuthBase):
         if "Content-Type" not in request.headers:
             request.headers["Content-Type"] = "application/json"
 
-        # TODO(8.0.*): drop `Accept` and `api_version` from auth: `Uploadcare`
-        # sets `Accept` on the REST client itself.
-        request.headers["Accept"] = (
-            f"application/vnd.uploadcare-v{self.api_version}+json"
-        )
         request.headers["Authorization"] = self._build_auth_header(
             request, self.public_key, self.secret_key
         )
@@ -53,11 +48,6 @@ class UploadcareAuth(UploadcareSimpleAuth):
         if "Content-Type" not in request.headers:
             request.headers["Content-Type"] = "application/json"
 
-        # TODO(8.0): drop `Accept` and `api_version` from auth: `Uploadcare`
-        # sets `Accept` on the REST client itself.
-        request.headers["Accept"] = (
-            f"application/vnd.uploadcare-v{self.api_version}+json"
-        )
         request.headers["Authorization"] = self._build_auth_header(
             request, self.public_key, self.secret_key, formated_date_time
         )
