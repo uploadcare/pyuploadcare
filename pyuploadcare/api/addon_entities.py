@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any, Dict, Literal, Optional, TypeVar, Union
+from typing import Any, Literal, TypeVar
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
@@ -22,8 +22,8 @@ AddonParamsType = TypeVar("AddonParamsType", bound=AddonExecutionParams)
 
 
 class AddonExecutionGeneralRequestData(Entity):
-    target: Union[UUID, str]
-    params: Optional[Union[Dict[str, Any], AddonExecutionParams]] = None
+    target: UUID | str
+    params: dict[str, Any] | AddonExecutionParams | None = None
 
     @field_validator("target")
     @classmethod
@@ -36,20 +36,19 @@ class AddonClamAVExecutionParams(AddonExecutionParams):
 
 
 class AddonClamAVExecutionRequestData(AddonExecutionGeneralRequestData):
-    params: Optional[AddonClamAVExecutionParams]
+    params: AddonClamAVExecutionParams | None
 
 
 class AddonRemoveBGExecutionParams(AddonExecutionParams):
     model_config = ConfigDict(extra="forbid")
 
-    crop: Optional[bool] = Field(
+    crop: bool | None = Field(
         None,
         description=(
-            "Whether to crop off all empty regions. "
-            "Defaults to false when omitted."
+            "Whether to crop off all empty regions. Defaults to false when omitted."
         ),
     )
-    bg_color: Optional[str] = Field(
+    bg_color: str | None = Field(
         None,
         pattern=r"^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
         description=(
@@ -57,13 +56,11 @@ class AddonRemoveBGExecutionParams(AddonExecutionParams):
             "81d4fa77. Fills the removed background."
         ),
     )
-    channels: Optional[Literal["rgba", "alpha"]] = Field(
+    channels: Literal["rgba", "alpha"] | None = Field(
         None,
-        description=(
-            "Finalized image as rgba (the default) or an alpha mask."
-        ),
+        description=("Finalized image as rgba (the default) or an alpha mask."),
     )
 
 
 class AddonRemoveBGExecutionRequestData(AddonExecutionGeneralRequestData):
-    params: Optional[AddonRemoveBGExecutionParams]
+    params: AddonRemoveBGExecutionParams | None
