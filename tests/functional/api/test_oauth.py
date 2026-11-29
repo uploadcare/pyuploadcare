@@ -100,15 +100,9 @@ def test_401_is_not_retried():
 # AccountProjectAPIClient
 
 
-def make_project_client(server: TokenServer, token: str) -> AccountProjectAPIClient:
-    projects = AccountProjectAPIClient(token=token, retry_throttled=0)
-    projects.http_client._transport = httpx2.MockTransport(server)
-    return projects
-
-
-def test_project_client_set_access_token():
+def test_project_client_set_access_token(make_project_client):
     server = TokenServer("new")
-    projects = make_project_client(server, "old")
+    projects = make_project_client(server, token="old")
 
     assert projects.set_access_token("new") == "new"
     assert list(projects.list_projects()) == []
@@ -117,9 +111,9 @@ def test_project_client_set_access_token():
     assert server.tokens == ["new"]
 
 
-def test_project_client_sends_json_accept_header():
+def test_project_client_sends_json_accept_header(make_project_client):
     server = TokenServer("token")
-    projects = make_project_client(server, "token")
+    projects = make_project_client(server, token="token")
 
     list(projects.list_projects())
 
@@ -266,16 +260,16 @@ def test_sets_public_key_header_when_given():
     assert headers["X-Uploadcare-Pub-Key"] == "pub"
 
 
-def test_project_client_sends_no_public_key_header():
+def test_project_client_sends_no_public_key_header(make_project_client):
     server = TokenServer("token")
-    projects = make_project_client(server, "token")
+    projects = make_project_client(server, token="token")
 
     list(projects.list_projects())
 
     assert "X-Uploadcare-Pub-Key" not in server.requests[0].headers
 
 
-def test_uploadcare_rest_and_upload_send_public_key_header():
+def test_uploadcare_rest_and_upload_send_public_key_header(make_uploadcare):
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
 
@@ -358,22 +352,23 @@ def test_uploadcare_rest_api_needs_no_secret_key_with_oauth(make_uploadcare):
 # Uploadcare.account_project_api
 
 
-def test_uploadcare_account_project_api_requires_oauth():
+def test_uploadcare_account_project_api_requires_oauth(make_uploadcare):
     uploadcare = make_uploadcare(RecordingTransport(), oauth_token=None)
 
     with pytest.raises(ValueError):
         uploadcare.account_project_api
 
 
-def test_uploadcare_account_project_api_uses_oauth_token_without_public_key():
+def test_uploadcare_account_project_api_uses_oauth_token_without_public_key(
+    make_uploadcare,
+):
     server = TokenServer("token")
     uploadcare = make_uploadcare(
-        RecordingTransport(),
+        server,
         oauth_token="token",
         account_project_api_base="https://projects.example/",
     )
     projects = uploadcare.account_project_api
-    projects.http_client._transport = httpx2.MockTransport(server)
 
     assert list(projects.list_projects()) == []
 
@@ -384,12 +379,19 @@ def test_uploadcare_account_project_api_uses_oauth_token_without_public_key():
     assert "X-Uploadcare-Pub-Key" not in request.headers
 
 
-def test_uploadcare_set_access_token_applies_to_account_project_api():
+def test_uploadcare_set_access_token_applies_to_account_project_api(make_uploadcare):
     server = TokenServer("new")
     transport = RecordingTransport()
-    uploadcare = make_uploadcare(transport, oauth_token="old")
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "projects.example":
+            return server(request)
+        return transport(request)
+
+    uploadcare = make_uploadcare(
+        route, oauth_token="old", account_project_api_base="https://projects.example/"
+    )
     projects = uploadcare.account_project_api
-    projects.http_client._transport = httpx2.MockTransport(server)
 
     assert uploadcare.set_access_token("new") == "new"
     uploadcare.tags_api.get(FILE_UUID)
