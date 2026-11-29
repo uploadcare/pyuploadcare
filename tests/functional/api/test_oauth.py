@@ -7,7 +7,7 @@ import httpx2
 import pytest
 
 from pyuploadcare import AccountProjectAPIClient, Uploadcare
-from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare.api.auth import AccessToken, UploadcareAuth, UploadcareOAuth
 from pyuploadcare.api.client import Client
 from pyuploadcare.exceptions import AuthenticationError
 
@@ -464,6 +464,53 @@ def test_uploadcare_set_access_token_applies_to_account_project_api(make_uploadc
     list(projects.list_projects())
 
     assert transport.requests[0].headers["Authorization"] == "Bearer new"
+    assert server.tokens == ["new"]
+
+
+@pytest.mark.parametrize(
+    "replace",
+    [
+        lambda uploadcare: uploadcare.set_access_token("new"),
+        lambda uploadcare: uploadcare.oauth.set_access_token("new"),
+        lambda uploadcare: uploadcare.account_project_api.set_access_token("new"),
+    ],
+    ids=["uploadcare", "oauth", "account_project_api"],
+)
+def test_uploadcare_token_is_one_for_all_clients(replace, make_uploadcare):
+    server = TokenServer("new")
+    transport = RecordingTransport()
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "projects.example":
+            return server(request)
+        return transport(request)
+
+    uploadcare = make_uploadcare(
+        route, oauth_token="old", account_project_api_base="https://projects.example/"
+    )
+
+    replace(uploadcare)
+    uploadcare.tags_api.get(FILE_UUID)
+    upload_one(uploadcare)
+    list(uploadcare.account_project_api.list_projects())
+
+    assert [r.headers["Authorization"] for r in transport.requests] == [
+        "Bearer new",
+        "Bearer new",
+    ]
+    assert server.tokens == ["new"]
+
+
+def test_access_token_can_be_shared_between_clients(make_project_client):
+    server = TokenServer("new")
+    token = AccessToken("old")
+    first = make_project_client(server, token=token)
+    second = make_project_client(server, token=token)
+
+    first.set_access_token("new")
+    list(second.list_projects())
+
+    assert second.auth.access_token == "new"
     assert server.tokens == ["new"]
 
 
