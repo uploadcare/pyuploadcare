@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import io
 import os
 import subprocess
@@ -7,7 +9,11 @@ import httpx2
 import pytest
 
 from pyuploadcare import Uploadcare
-from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare.api.auth import (
+    UploadcareAuth,
+    UploadcareOAuth,
+    UploadcareSimpleAuth,
+)
 from pyuploadcare.api.client import Client
 from pyuploadcare.exceptions import AuthenticationError
 
@@ -171,6 +177,74 @@ def test_uploadcare_rest_api_uses_oauth_token():
     assert headers["Accept"] == "application/vnd.uploadcare-v0.7+json"
 
 
+@pytest.mark.parametrize("oauth_token", ["token", None])
+@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
+def test_uploadcare_rest_api_bodyless_requests_are_json(method, oauth_token):
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(transport, oauth_token=oauth_token)
+
+    uploadcare.rest_client.request(method, f"files/{FILE_UUID}/storage/")
+
+    assert transport.requests[0].headers["Content-Type"] == "application/json"
+
+
+@pytest.mark.parametrize("auth_class", [UploadcareAuth, UploadcareSimpleAuth])
+def test_key_pair_auth_leaves_content_type_to_the_client(auth_class):
+    server = RecordingTransport()
+    auth = auth_class("demopublickey", "demosecretkey", "0.7")
+    client = Client(auth=auth, transport=httpx2.MockTransport(server))
+
+    client.get(URL)
+
+    assert "Content-Type" not in server.requests[0].headers
+
+
+def test_uploadcare_key_pair_signature_covers_default_content_type(monkeypatch):
+    date = "Tue, 08 Dec 2026, 12:00:00 GMT"
+    monkeypatch.setattr(UploadcareAuth, "_formated_date_time", lambda self: date)
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(transport, oauth_token=None)
+
+    uploadcare.rest_client.put(f"files/{FILE_UUID}/storage/")
+
+    request = transport.requests[0]
+    sign_string = "\n".join(
+        [
+            "PUT",
+            hashlib.md5(b"").hexdigest(),
+            "application/json",
+            date,
+            f"/files/{FILE_UUID}/storage/",
+        ]
+    )
+    signature = hmac.new(b"demosecretkey", sign_string.encode(), hashlib.sha1)
+    assert request.headers["Content-Type"] == "application/json"
+    assert request.headers["Authorization"] == (
+        f"Uploadcare demopublickey:{signature.hexdigest()}"
+    )
+
+
+def test_uploadcare_rest_api_keeps_content_type_of_body():
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(transport, oauth_token="token")
+
+    uploadcare.rest_client.post("webhooks/", data={"event": "file.uploaded"})
+
+    assert transport.requests[0].headers["Content-Type"] == (
+        "application/x-www-form-urlencoded"
+    )
+
+
+@pytest.mark.parametrize("oauth_token", ["token", None])
+def test_uploadcare_upload_api_bodyless_requests_have_no_content_type(oauth_token):
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(transport, oauth_token=oauth_token)
+
+    uploadcare.upload_api.get_upload_from_url_status("some-token")
+
+    assert "Content-Type" not in transport.requests[0].headers
+
+
 def test_uploadcare_upload_api_uses_oauth_token():
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")
@@ -219,13 +293,13 @@ def test_multipart_chunks_never_get_oauth_token():
     assert "Authorization" not in request.headers
 
 
-def test_uploadcare_reads_uploadcare_oauth_token_env():
-    # Settings are read at import time, hence a fresh interpreter.
+def test_uploadcare_does_not_read_token_from_env():
+    # A token exported for one project must not override the key pair of
+    # another. Settings are read at import time, hence a fresh interpreter.
     code = (
-        "from pyuploadcare import Uploadcare; "
-        "print(Uploadcare(public_key='pub').oauth.access_token)"
+        "from pyuploadcare import Uploadcare; print(Uploadcare(public_key='pub').oauth)"
     )
-    env = {**os.environ, "UPLOADCARE_OAUTH_TOKEN": "from-env"}
+    env = {**os.environ, "UPLOADCARE_OAUTH_TOKEN": "token"}
 
     output = subprocess.run(
         [sys.executable, "-c", code],
@@ -235,7 +309,19 @@ def test_uploadcare_reads_uploadcare_oauth_token_env():
         check=True,
     ).stdout
 
-    assert output.split() == ["from-env"]
+    assert output.split() == ["None"]
+
+
+@pytest.mark.parametrize("token", ["", " ", "\n"])
+def test_uploadcare_treats_blank_oauth_token_as_none(token):
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(transport, oauth_token=token)
+
+    uploadcare.tags_api.get(FILE_UUID)
+
+    assert uploadcare.oauth is None
+    headers = transport.requests[0].headers
+    assert headers["Authorization"].startswith("Uploadcare demopublickey:")
 
 
 def test_sets_public_key_header_when_given():

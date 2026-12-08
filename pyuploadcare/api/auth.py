@@ -22,9 +22,6 @@ class UploadcareSimpleAuth(AuthBase):
         self.api_version = api_version
 
     def auth_flow(self, request: Request) -> Generator[Request, Response, None]:
-        if "Content-Type" not in request.headers:
-            request.headers["Content-Type"] = "application/json"
-
         request.headers["Authorization"] = self._build_auth_header(
             request, self.public_key, self.secret_key
         )
@@ -44,9 +41,6 @@ class UploadcareSimpleAuth(AuthBase):
 class UploadcareAuth(UploadcareSimpleAuth):
     def auth_flow(self, request: Request) -> Generator[Request, Response, None]:
         formated_date_time = self._formated_date_time()
-
-        if "Content-Type" not in request.headers:
-            request.headers["Content-Type"] = "application/json"
 
         request.headers["Authorization"] = self._build_auth_header(
             request, self.public_key, self.secret_key, formated_date_time
