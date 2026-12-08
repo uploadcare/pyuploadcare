@@ -22,8 +22,7 @@ explicitly. Subdomains will become the default in the next major release.
 Requests can be authorized with an OAuth access token instead of the project
 key pair. It applies to the REST and Upload APIs, which also get the public key
 in the ``X-Uploadcare-Pub-Key`` header; CDN requests never carry the token.
-The token can also be set with the ``UPLOADCARE_OAUTH_TOKEN`` environment
-variable::
+Pass the token as ``oauth_token``::
 
     uploadcare = Uploadcare(
         public_key='<your public key>',
