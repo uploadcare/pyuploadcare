@@ -85,7 +85,7 @@ class Uploadcare:
           the public key in ``X-Uploadcare-Pub-Key``) instead of the project
           key pair; ``set_access_token()`` replaces it for both. Uploads are
           not signed, so ``secret_key`` is not needed. CDN requests never
-          carry the token.
+          carry the token. A blank token counts as none.
         - transport: httpx2 transport for REST, Upload and CDN requests.
           Pass one shared instance to make many short-lived clients (e.g.
           one per caller token) reuse a single connection pool::
@@ -121,7 +121,7 @@ class Uploadcare:
         multipart_chunk_size=conf.multipart_chunk_size,
         auth_class: type[UploadcareAuth] = UploadcareAuth,
         secure_url_builder: BaseSecureUrlBuilder | None = None,
-        oauth_token: str | None = conf.oauth_token,
+        oauth_token: str | None = None,
         transport: BaseTransport | None = None,
     ):
         if not public_key:
@@ -148,6 +148,9 @@ class Uploadcare:
             timeout = socket.getdefaulttimeout()
 
         self.timeout = timeout
+
+        if oauth_token is not None and not oauth_token.strip():
+            oauth_token = None
 
         # One instance for the REST and Upload clients, so that replacing the
         # token applies to both at once.
