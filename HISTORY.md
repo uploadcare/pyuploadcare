@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased](https://github.com/uploadcare/pyuploadcare/compare/v7.0.2...HEAD)
 
+### Added
+
+- Support for one-page listing with a `next` cursor.
+- Method to retrieve uploaded file info.
+- Method to unsubscribe webhooks by `target_url`.
+- `transport` argument of `Uploadcare` for a custom httpx2 transport.
+- `details` field of `AddonResponse` with error info of a failed addon execution.
+
 ### Changed
 
 - **Breaking**: `AddonRemoveBGExecutionParams` now accepts `crop`, `bg_color`,
