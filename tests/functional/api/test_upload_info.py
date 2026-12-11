@@ -7,7 +7,6 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from pyuploadcare import Uploadcare
 from pyuploadcare.api import UploadAPI
 from pyuploadcare.api.client import Client
 from pyuploadcare.api.entities import ColorMode, ImageInfo, UploadFileInfo
@@ -82,17 +81,11 @@ class FakeServer:
         return self.requests[-1]
 
 
-def make_uploadcare(server: FakeServer, **kwargs) -> Uploadcare:
-    uploadcare = Uploadcare(public_key=PUB_KEY, retry_throttled=0, **kwargs)
-    uploadcare.upload_client._transport = httpx2.MockTransport(server)
-    return uploadcare
-
-
 def query(request: httpx2.Request) -> dict[str, list[str]]:
     return parse_qs(urlsplit(str(request.url)).query)
 
 
-def test_get_upload_info():
+def test_get_upload_info(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server, secret_key="demosecretkey")
 
@@ -128,7 +121,7 @@ def test_get_upload_info():
     assert "Authorization" not in request.headers
 
 
-def test_get_upload_info_file_not_ready():
+def test_get_upload_info_file_not_ready(make_uploadcare):
     # A file not yet analyzed: no content info, `is_image` unknown.
     payload = {
         **INFO_JSON,
@@ -151,7 +144,7 @@ def test_get_upload_info_file_not_ready():
     assert info.metadata == {}
 
 
-def test_get_upload_info_parses_video_and_s3_bucket():
+def test_get_upload_info_parses_video_and_s3_bucket(make_uploadcare):
     video_info = {
         "duration": 3000,
         "format": "mp4",
@@ -189,7 +182,7 @@ def test_get_upload_info_parses_video_and_s3_bucket():
     assert info.s3_bucket == "my-bucket"
 
 
-def test_get_upload_info_ignores_unknown_fields():
+def test_get_upload_info_ignores_unknown_fields(make_uploadcare):
     payload = {**INFO_JSON, "new_field": 1}
     uploadcare = make_uploadcare(FakeServer(payload=payload))
 
@@ -199,7 +192,7 @@ def test_get_upload_info_ignores_unknown_fields():
     assert not hasattr(info, "new_field")
 
 
-def test_get_upload_info_accepts_file_and_uuid():
+def test_get_upload_info_accepts_file_and_uuid(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -220,7 +213,7 @@ def test_get_upload_info_accepts_file_and_uuid():
         (429, ThrottledRequestError),
     ],
 )
-def test_get_upload_info_errors(status, error):
+def test_get_upload_info_errors(status, error, make_uploadcare):
     server = FakeServer(status=status, payload={"detail": "File not found"})
     uploadcare = make_uploadcare(server)
 
@@ -228,7 +221,7 @@ def test_get_upload_info_errors(status, error):
         uploadcare.get_upload_info(FILE_UUID)
 
 
-def test_get_upload_info_with_oauth_sends_bearer():
+def test_get_upload_info_with_oauth_sends_bearer(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server, oauth_token="token")
 
@@ -249,7 +242,7 @@ def test_get_upload_info_with_oauth_sends_bearer():
         "",
     ],
 )
-def test_get_upload_info_rejects_invalid_file_id(file_id):
+def test_get_upload_info_rejects_invalid_file_id(file_id, make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -282,7 +275,7 @@ def test_upload_api_info_requires_public_key(public_key):
         {"color_mode": "RGB", "dpi": [299.9994, 299.9994]},
     ],
 )
-def test_get_upload_info_parses_any_color_mode_and_dpi(image):
+def test_get_upload_info_parses_any_color_mode_and_dpi(image, make_uploadcare):
     image_info = {**INFO_JSON["image_info"], **image}
     payload = {
         **INFO_JSON,
@@ -301,7 +294,7 @@ def test_get_upload_info_parses_any_color_mode_and_dpi(image):
     assert info.content_info.image == info.image_info
 
 
-def test_known_color_mode_stays_enum():
+def test_known_color_mode_stays_enum(make_uploadcare):
     uploadcare = make_uploadcare(FakeServer())
 
     info = uploadcare.get_upload_info(FILE_UUID)
