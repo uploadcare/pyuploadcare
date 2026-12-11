@@ -17,17 +17,28 @@ from pyuploadcare.api.search_entities import (  # noqa: F401
 )
 from pyuploadcare.api.project_entities import (  # noqa: F401
     AdaptiveBitrateStreamingFeature,
+    AdaptiveBitrateStreamingFeatureInfo,
     AdaptiveBitrateStreamingProfile,
+    AdaptiveBitrateStreamingProfileInfo,
     AdaptiveBitrateStreamingProfiles,
+    AdaptiveBitrateStreamingProfilesInfo,
     AdaptiveBitrateStreamingResolution,
     AutoModeration,
     MimeTypeFilteringFeature,
+    MimeTypeFilteringFeatureInfo,
     ModerationThreshold,
+    ModerationThresholdInfo,
     Project,
     ProjectFeature,
+    ProjectFeatureInfo,
     ProjectFeatures,
+    ProjectFeaturesInfo,
+    ProjectUpdate,
+    TeamMembersFeatureInfo,
     UnsafeContentDetectionFeature,
+    UnsafeContentDetectionFeatureInfo,
     UploadsFeature,
+    UploadsFeatureInfo,
     UsageMetricName,
 )
 from pyuploadcare.client import Uploadcare  # noqa: F401

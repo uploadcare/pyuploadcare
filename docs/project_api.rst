@@ -2,82 +2,54 @@
 Project API
 ===========
 
-The Project API manages the projects of an account: their settings, usage
-statistics and content moderation thresholds. It is account-scoped: it is
-authorized with an OAuth access token issued for a user rather than with a
-project key pair, and the token gives access to every project the user owns
-or is a team member of. Not to be confused with ``Uploadcare.project_api``
-(``get_project_info()``), which is scoped to the client's own project.
+Manages every project the OAuth token's user owns or is a team member of:
+settings, usage and moderation thresholds. ``Uploadcare.project_api`` covers
+only the client's own project.
 
-A client created with ``oauth_token`` exposes it as ``account_project_api``::
-
-    from pyuploadcare import Uploadcare
-
-    uploadcare = Uploadcare(public_key="<public-key>", oauth_token="<access-token>")
-    projects = uploadcare.account_project_api
-
-It needs no public key, so it can also be used on its own::
+::
 
     from pyuploadcare import AccountProjectAPIClient
 
     projects = AccountProjectAPIClient(token="<access-token>")
 
-Refreshing the token is up to you; pass the new one to the client and the
-following requests use it::
+An ``Uploadcare`` client created with ``oauth_token`` provides the same client
+as ``uploadcare.account_project_api``.
+
+Replace an expired token::
 
     projects.set_access_token("<new-access-token>")
 
-``Uploadcare.set_access_token()`` replaces the token of
-``account_project_api`` as well.
-
-List, count and get projects::
+Projects::
 
     for project in projects.list_projects(limit=50):
         print(project.pub_key, project.name)
 
-    total: int = projects.count_projects()
-    project: Project = projects.get_project("a1dddc498fb8a82c6276")
+    total = projects.count_projects()
+    project = projects.get_project("a1dddc498fb8a82c6276")
+    project = projects.create_project("Production")
+    projects.delete_project(project)  # owner only
 
-As with the other list APIs, ``limit`` is the total number of projects to
-yield and ``request_limit`` is the page size (1 to 100).
+Update only the passed fields, and in ``features`` only the set ones::
 
-Create a project::
-
-    from pyuploadcare import ProjectFeatures, UploadsFeature
-
-    project = projects.create_project(
-        "Production",
-        features=ProjectFeatures(uploads=UploadsFeature(autostore=False)),
-    )
-
-Update project settings. Updates are partial: only the passed arguments are
-changed, and within ``features`` only the fields that were set.
-Upload limits keep the API's field names but are set in millions:
-``filesize_limit`` in megabytes (10^6 bytes) and ``image_resolution_limit`` in
-megapixels. Both accept whole integers (for example, ``filesize_limit=10``
-sends 10,000,000 bytes). Responses use the same MB/MP units. An explicit
-``None`` for either limit resets it to the plan's value::
-
-    from pyuploadcare import ProjectFeature
+    from pyuploadcare import ProjectFeature, ProjectFeatures, UploadsFeature
 
     projects.update_project(
         project,
         is_search_index_allowed=True,
         features=ProjectFeatures(
-            uploads=UploadsFeature(filesize_limit=None),
+            uploads=UploadsFeature(filesize_limit=10, autostore=False),
             svg_validation=ProjectFeature(is_enabled=True),
         ),
     )
 
-``features`` can be a plain dict of the same shape too. Unknown keys and
-invalid values are rejected before a request is made.
+- ``filesize_limit`` is in megabytes, ``image_resolution_limit`` in
+  megapixels (1 to 75). ``None`` resets a limit to the plan's value.
+- ``features`` can also be a dict. Invalid values raise before the request.
+- ``get_project().features`` is not accepted back: features outside the
+  owner's plan are rejected.
 
-The server rejects changes to the features the owner's plan does not include,
-so build ``features`` with just the fields to change rather than passing the
-one returned by ``get_project()`` back as is.
-
-Configure Adaptive Bitrate Streaming profiles. Sending profiles replaces all
-existing ones; omit ``h265`` to remove the H.265 profile::
+Adaptive Bitrate Streaming profiles replace the existing ones; omit ``h265``
+to remove it::
 
     from pyuploadcare import (
         AdaptiveBitrateStreamingFeature,
@@ -99,14 +71,8 @@ existing ones; omit ``h265`` to remove the H.265 profile::
         ),
     )
 
-Delete a project. Only its owner can do this::
-
-    projects.delete_project(project)
-
-Get daily usage. Only complete days of the last 90 days in UTC are available,
-so ``date_to`` must be before today. Dates are timezone-aware datetimes, and
-only their UTC date is sent. Naive datetimes and plain ``date`` objects are
-rejected::
+Daily usage. Only complete UTC days of the last 90 are available. Dates must
+be timezone-aware::
 
     from datetime import datetime, timezone
 
@@ -114,20 +80,15 @@ rejected::
     oct_31 = datetime(2026, 10, 31, tzinfo=timezone.utc)
 
     usage = projects.get_usage(project, oct_1, oct_31)
-    for day in usage.data:
-        print(day.date, day.traffic, day.storage, day.operations)
-
     traffic = projects.get_usage_metric(project, "traffic", oct_1, oct_31)
-    print(traffic.unit, [point.value for point in traffic.data])
 
-Manage content moderation thresholds. This requires unsafe content detection
-on the owner's plan. Setting thresholds replaces all of them, so an empty list
-clears them. Category ids come from ``list_moderation_categories()``::
+Moderation thresholds need unsafe content detection on the owner's plan.
+Setting them replaces all of them; thresholds from
+``get_moderation_thresholds()`` can be passed back::
 
     from pyuploadcare import ModerationThreshold
 
-    for category in projects.list_moderation_categories():
-        print(category.id, category.parent_id, category.level, category.name)
+    categories = projects.list_moderation_categories()
 
     projects.set_moderation_thresholds(project, [
         ModerationThreshold(category_id=4, threshold_percentage="30.5"),
@@ -135,6 +96,6 @@ clears them. Category ids come from ``list_moderation_categories()``::
     ])
     thresholds = projects.get_moderation_thresholds(project)
 
-List MIME types allowed in ``mime_type_filtering``::
+MIME types for ``mime_type_filtering``::
 
-    mime_types: list[str] = projects.list_mime_types()
+    mime_types = projects.list_mime_types()

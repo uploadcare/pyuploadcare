@@ -258,32 +258,21 @@ deeper.
 
 #### Project API
 
-The Project API manages the projects of an account. It is account-scoped: authorized with an
-OAuth access token instead of a project key pair, it works with every project of the token's user.
-A client created with `oauth_token` exposes it as `account_project_api`:
+Manages every project the OAuth token's user owns or is a team member of:
 
 ```python
-from pyuploadcare import ProjectFeatures, Uploadcare, UploadsFeature
+from pyuploadcare import AccountProjectAPIClient, ProjectFeatures, UploadsFeature
 
-uploadcare = Uploadcare(public_key="<public-key>", oauth_token="<access-token>")
-projects = uploadcare.account_project_api
+projects = AccountProjectAPIClient(token="<access-token>")
 
 project = projects.create_project("Production")
-
-# Partial update: only the fields that were set are sent.
 projects.update_project(
     project, features=ProjectFeatures(uploads=UploadsFeature(autostore=False))
 )
-
-for project in projects.list_projects():
-    print(project.pub_key, project.name)
 ```
 
-It needs no public key, so it can also be used on its own:
-`AccountProjectAPIClient(token="<access-token>")`.
-
-The client also covers usage statistics, content moderation thresholds and categories, and the
-list of MIME types for MIME type filtering. See the [documentation](https://pyuploadcare.readthedocs.io/en/latest/project_api.html).
+`Uploadcare(..., oauth_token=...)` provides the same client as `account_project_api`. It also
+covers usage, moderation thresholds and MIME types; see the [documentation](https://pyuploadcare.readthedocs.io/en/latest/project_api.html).
 
 ### Django integration
 
