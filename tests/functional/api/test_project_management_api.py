@@ -37,6 +37,7 @@ from pyuploadcare.exceptions import (
     AuthenticationError,
     InvalidParamError,
     InvalidRequestError,
+    PermissionDeniedError,
     ThrottledRequestError,
 )
 
@@ -189,7 +190,7 @@ def test_custom_api_base_with_path(server, make_client):
     [
         (400, InvalidRequestError),
         (401, AuthenticationError),
-        (403, AuthenticationError),
+        (403, PermissionDeniedError),
         (404, InvalidRequestError),
         (429, ThrottledRequestError),
         (500, APIError),
