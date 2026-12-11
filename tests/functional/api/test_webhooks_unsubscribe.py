@@ -8,7 +8,6 @@ import json
 import httpx2
 import pytest
 
-from pyuploadcare import Uploadcare
 from pyuploadcare.exceptions import (
     AuthenticationError,
     InvalidParamError,
@@ -35,17 +34,10 @@ class FakeServer:
         return httpx2.Response(self.status, json={"detail": "error"})
 
 
-def make_uploadcare(server: FakeServer, **kwargs) -> Uploadcare:
-    kwargs.setdefault("secret_key", "demosecretkey")
-    uploadcare = Uploadcare(public_key="demopublickey", retry_throttled=0, **kwargs)
-    uploadcare.rest_client._transport = httpx2.MockTransport(server)
-    return uploadcare
-
-
 # Unsubscribe
 
 
-def test_unsubscribe_sends_delete_with_json_body():
+def test_unsubscribe_sends_delete_with_json_body(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -58,7 +50,7 @@ def test_unsubscribe_sends_delete_with_json_body():
     assert json.loads(request.content) == {"target_url": TARGET_URL}
 
 
-def test_unsubscribe_low_level():
+def test_unsubscribe_low_level(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -81,7 +73,7 @@ def test_unsubscribe_low_level():
         "https://",
     ],
 )
-def test_unsubscribe_rejects_invalid_target_url(target_url):
+def test_unsubscribe_rejects_invalid_target_url(target_url, make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -100,14 +92,14 @@ def test_unsubscribe_rejects_invalid_target_url(target_url):
         (403, PermissionDeniedError),
     ],
 )
-def test_unsubscribe_errors(status, error):
+def test_unsubscribe_errors(status, error, make_uploadcare):
     uploadcare = make_uploadcare(FakeServer(status=status))
 
     with pytest.raises(error):
         uploadcare.unsubscribe_webhook(TARGET_URL)
 
 
-def test_unsubscribe_signs_request_with_key_pair():
+def test_unsubscribe_signs_request_with_key_pair(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server)
 
@@ -119,7 +111,7 @@ def test_unsubscribe_signs_request_with_key_pair():
     assert "Date" in headers
 
 
-def test_unsubscribe_with_oauth_sends_bearer():
+def test_unsubscribe_with_oauth_sends_bearer(make_uploadcare):
     server = FakeServer()
     uploadcare = make_uploadcare(server, secret_key=None, oauth_token="token")
 
