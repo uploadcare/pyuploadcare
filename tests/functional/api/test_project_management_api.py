@@ -125,16 +125,18 @@ def server() -> FakeServer:
     return FakeServer()
 
 
-def make_client(server: FakeServer, **kwargs) -> AccountProjectAPIClient:
-    kwargs.setdefault("api_base", API_BASE)
-    client = AccountProjectAPIClient(token=TOKEN, **kwargs)
-    client.http_client._transport = httpx2.MockTransport(server)
-    return client
+@pytest.fixture
+def make_client(server: FakeServer, make_project_client):
+    def factory(**kwargs) -> AccountProjectAPIClient:
+        kwargs.setdefault("api_base", API_BASE)
+        return make_project_client(server, token=TOKEN, **kwargs)
+
+    return factory
 
 
 @pytest.fixture
-def client(server: FakeServer) -> AccountProjectAPIClient:
-    return make_client(server, retry_throttled=0)
+def client(make_client) -> AccountProjectAPIClient:
+    return make_client()
 
 
 def page(results, next_=None, total=None, per_page=20):
@@ -168,10 +170,8 @@ def test_requests_carry_bearer_token_and_json_headers(client, server):
     assert "/None" not in headers["User-Agent"]
 
 
-def test_custom_api_base_with_path(server):
-    client = make_client(
-        server, api_base="http://localhost:8000/apps/api/project-api/v1/"
-    )
+def test_custom_api_base_with_path(server, make_client):
+    client = make_client(api_base="http://localhost:8000/apps/api/project-api/v1/")
     server.respond(payload=PROJECT_JSON)
 
     client.get_project(PUB_KEY)
@@ -199,9 +199,9 @@ def test_error_statuses(client, server, status, error):
         client.get_project(PUB_KEY)
 
 
-def test_throttled_request_is_retried(server, monkeypatch):
+def test_throttled_request_is_retried(server, make_client, monkeypatch):
     monkeypatch.setattr("pyuploadcare.api.client.time.sleep", lambda _: None)
-    client = make_client(server, retry_throttled=1)
+    client = make_client(retry_throttled=1)
     server.respond(429, {"code": "throttled_error"}, {"Retry-After": "1"})
     server.respond(payload=PROJECT_JSON)
 
@@ -352,9 +352,9 @@ def test_fetch_projects_page(client, server, next_url):
     assert query(server.last) == {"from": ["b"], "limit": ["2"]}
 
 
-def test_fetch_projects_page_resolves_against_api_base_with_path(server):
+def test_fetch_projects_page_resolves_against_api_base_with_path(server, make_client):
     api_base = "http://localhost:8000/apps/api/project-api/v1/"
-    client = make_client(server, api_base=api_base)
+    client = make_client(api_base=api_base)
     server.respond(payload=page([{"pub_key": "c"}]))
 
     client.fetch_projects_page("projects/?from=b")
@@ -1003,10 +1003,8 @@ def test_list_mime_types(client, server):
     assert str(server.last.url) == f"{API_BASE}meta/mime/types/"
 
 
-def test_meta_with_custom_api_base(server):
-    client = make_client(
-        server, api_base="http://localhost:8000/apps/api/project-api/v1/"
-    )
+def test_meta_with_custom_api_base(server, make_client):
+    client = make_client(api_base="http://localhost:8000/apps/api/project-api/v1/")
     server.respond(payload={"mime_types": []})
 
     client.list_mime_types()
