@@ -110,3 +110,91 @@ def test_an_error_without_a_response():
 
     assert error.response is None
     assert error.bearer_challenge is None
+
+
+@pytest.mark.parametrize(
+    "headers,expected",
+    [
+        pytest.param(
+            [("WWW-Authenticate", "Bearer error=invalid_token")],
+            {"error": "invalid_token"},
+            id="token-value",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", 'bearer error="invalid_token"')],
+            {"error": "invalid_token"},
+            id="case-insensitive-scheme",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", 'Basic realm="api", Bearer error="invalid_token"')],
+            {"error": "invalid_token"},
+            id="bearer-after-another-challenge",
+        ),
+        pytest.param(
+            [
+                ("WWW-Authenticate", 'Basic realm="api"'),
+                ("WWW-Authenticate", 'Bearer error="invalid_token"'),
+            ],
+            {"error": "invalid_token"},
+            id="bearer-in-a-second-header",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", 'Bearer realm="api", DPoP error="use_dpop_nonce"')],
+            {"realm": "api"},
+            id="params-of-a-later-challenge-are-not-bearer-ones",
+        ),
+        pytest.param(
+            [
+                (
+                    "WWW-Authenticate",
+                    'Bearer error="invalid_token", error_description="a \\"bad\\" token"',
+                )
+            ],
+            {"error": "invalid_token", "error_description": 'a "bad" token'},
+            id="escaped-quotes",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", "Bearer")],
+            {},
+            id="no-params",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", 'Basic realm="api"')],
+            None,
+            id="no-bearer-challenge",
+        ),
+        pytest.param(
+            [("WWW-Authenticate", 'Bearerish error="invalid_token"')],
+            None,
+            id="other-scheme-with-bearer-prefix",
+        ),
+    ],
+)
+def test_bearer_challenge_parsing(headers, expected):
+    error = AuthenticationError("", response=httpx2.Response(401, headers=headers))
+
+    assert error.bearer_challenge == expected
+
+
+def test_permission_denied_is_not_an_authentication_error():
+    # 401 and 403 are handled differently (refresh the token vs. give up),
+    # so `except AuthenticationError` must not catch a 403.
+    client = make_client(403)
+
+    with pytest.raises(PermissionDeniedError) as info:
+        client.get("files/")
+
+    assert not isinstance(info.value, AuthenticationError)
+
+
+def test_throttled_error_has_a_message_and_the_response():
+    client = make_client(429, {"Retry-After": "3"})
+
+    with pytest.raises(ThrottledRequestError) as info:
+        client.get("files/")
+
+    assert info.value.wait == 4
+    assert str(info.value) == "Request was throttled, retry in 4 seconds"
+    response = info.value.response
+    assert response is not None
+    assert response.status_code == 429

@@ -34,6 +34,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking**: HTTP 403 raises `PermissionDeniedError` instead of
   `AuthenticationError`, which is now raised only for HTTP 401. If you catch
   `AuthenticationError` to handle 403, catch `PermissionDeniedError` as well.
+- `ThrottledRequestError` has a message with the retry delay.
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 

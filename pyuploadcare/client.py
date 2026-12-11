@@ -77,8 +77,8 @@ class Uploadcare:
           in batch store and delete requests.
         - multipart_min_file_size: Mininum file size to use multipart uploading.
         - multipart_chunk_size: Chunk size in bytes for multipart uploading.
-        - auth_class: Authentication class to use for API.
-          Ignored when ``oauth_token`` is set.
+        - auth_class: Authentication class to use for API. Can not be
+          combined with ``oauth_token``.
         - secure_url_builder: URL builder for secure delivery.
         - oauth_token: OAuth access token. When set, REST and Upload API
           requests are authorized with it (``Authorization: Bearer``, plus
@@ -151,6 +151,9 @@ class Uploadcare:
 
         if oauth_token is not None and not oauth_token.strip():
             oauth_token = None
+
+        if oauth_token and auth_class is not UploadcareAuth:
+            raise ValueError("`auth_class` and `oauth_token` are mutually exclusive")
 
         # One instance for the REST and Upload clients, so that replacing the
         # token applies to both at once.

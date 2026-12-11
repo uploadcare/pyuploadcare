@@ -165,6 +165,29 @@ def test_uploadcare_set_access_token_requires_oauth():
         uploadcare.set_access_token("token")
 
 
+def test_uploadcare_rejects_auth_class_with_oauth_token():
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        make_uploadcare(
+            RecordingTransport(),
+            oauth_token="token",
+            auth_class=UploadcareSimpleAuth,
+        )
+
+
+@pytest.mark.parametrize("token", [None, "", "  "])
+def test_uploadcare_takes_auth_class_without_oauth_token(token):
+    transport = RecordingTransport()
+    uploadcare = make_uploadcare(
+        transport, oauth_token=token, auth_class=UploadcareSimpleAuth
+    )
+
+    uploadcare.tags_api.get(FILE_UUID)
+
+    assert (
+        transport.requests[0].headers["Authorization"].startswith("Uploadcare.Simple ")
+    )
+
+
 def test_uploadcare_rest_api_uses_oauth_token():
     transport = RecordingTransport()
     uploadcare = make_uploadcare(transport, oauth_token="token")

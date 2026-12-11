@@ -8,7 +8,15 @@ if typing.TYPE_CHECKING:
 
 DEFAULT_RETRY_AFTER = 15  # in seconds
 
-_BEARER_PARAM = re.compile(r'(\w+)="([^"]*)"')
+# RFC 7235: `auth-param = token "=" ( token / quoted-string )`. Several
+# challenges may share one header, as may several headers joined by ", ".
+_AUTH_PARAM = r'\w+=(?:"(?:[^"\\]|\\.)*"|[^\s,"]+)'
+_BEARER_CHALLENGE = re.compile(
+    rf"(?:^|,)\s*Bearer\b(?P<params>(?:\s*,?\s*{_AUTH_PARAM})*)",
+    re.IGNORECASE,
+)
+_BEARER_PARAM = re.compile(r'(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,"]+))')
+_QUOTED_PAIR = re.compile(r"\\(.)")
 
 
 class UploadcareException(Exception):
@@ -32,9 +40,13 @@ class UploadcareException(Exception):
         if self.response is None:
             return None
         header = self.response.headers.get("www-authenticate", "")
-        if not header.lower().startswith("bearer"):
+        challenge = _BEARER_CHALLENGE.search(header)
+        if challenge is None:
             return None
-        return dict(_BEARER_PARAM.findall(header))
+        return {
+            name: _QUOTED_PAIR.sub(r"\1", quoted) if quoted else token
+            for name, quoted, token in _BEARER_PARAM.findall(challenge["params"])
+        }
 
 
 class APIConnectionError(UploadcareException):
@@ -74,13 +86,16 @@ class InvalidParamError(InvalidRequestError):
 class ThrottledRequestError(UploadcareException):
     """Raised when request was throttled."""
 
-    def __init__(self, response):
-        self.response = response
+    def __init__(self, response: "Response") -> None:
         try:
             self.wait = int(response.headers.get("retry-after", DEFAULT_RETRY_AFTER))
         except ValueError:
             self.wait = DEFAULT_RETRY_AFTER
         self.wait += 1
+        super().__init__(
+            f"Request was throttled, retry in {self.wait} seconds",
+            response=response,
+        )
 
 
 class UploadError(UploadcareException):
