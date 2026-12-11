@@ -15,7 +15,7 @@ from pyuploadcare.api.account_project_api import (
     ProjectOrPubKey,
     validate_project_data,
 )
-from pyuploadcare.api.auth import UploadcareOAuth
+from pyuploadcare.api.auth import AccessToken, UploadcareOAuth
 from pyuploadcare.api.client import Client
 from pyuploadcare.api.project_entities import (
     CombinedUsage,
@@ -54,7 +54,8 @@ class AccountProjectAPIClient:
     ``Uploadcare.account_project_api``, sharing the token.
 
     Args:
-        - token: OAuth access token.
+        - token: OAuth access token, or an ``AccessToken`` to share it with
+          other clients: replacing it through any of them applies to all.
         - api_base: Project API base url. Defaults to the REST API base
           url (``UPLOADCARE_API_BASE``): the Project API is served by the
           same host. ``UPLOADCARE_PROJECT_API_BASE`` overrides it.
@@ -72,7 +73,7 @@ class AccountProjectAPIClient:
 
     def __init__(
         self,
-        token: str | None = None,
+        token: str | AccessToken | None = None,
         api_base=conf.project_api_base or conf.api_base,
         verify_api_ssl=conf.verify_api_ssl,
         retry_throttled=conf.retry_throttled,

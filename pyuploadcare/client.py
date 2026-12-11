@@ -24,7 +24,7 @@ from pyuploadcare.api import (
     WebhooksAPI,
 )
 from pyuploadcare.api.api import URLAPI
-from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare.api.auth import AccessToken, UploadcareAuth, UploadcareOAuth
 from pyuploadcare.api.client import Client
 from pyuploadcare.api.entities import (
     FileSearchInfo,
@@ -162,17 +162,25 @@ class Uploadcare:
         if oauth_token and auth_class is not UploadcareAuth:
             raise ValueError("`auth_class` and `oauth_token` are mutually exclusive")
 
-        # One instance for the REST and Upload clients, so that replacing the
-        # token applies to both at once.
-        self.oauth: UploadcareOAuth | None = (
-            UploadcareOAuth(oauth_token, public_key=public_key) if oauth_token else None
-        )
+        self.oauth: UploadcareOAuth | None = None
+        self._account_project_api: AccountProjectAPIClient | None = None
+        rest_auth: UploadcareAuth | UploadcareOAuth
 
-        rest_auth: UploadcareAuth | UploadcareOAuth = (
-            self.oauth
-            if self.oauth is not None
-            else auth_class(public_key, secret_key, self.api_version)  # type: ignore
-        )
+        if oauth_token:
+            access_token = AccessToken(oauth_token)
+            self.oauth = UploadcareOAuth(access_token, public_key=public_key)
+            rest_auth = self.oauth
+            self._account_project_api = AccountProjectAPIClient(
+                token=access_token,
+                api_base=account_project_api_base or api_base,
+                verify_api_ssl=verify_api_ssl,
+                retry_throttled=retry_throttled,
+                user_agent_extension=user_agent_extension,
+                timeout=timeout,
+                transport=transport,
+            )
+        else:
+            rest_auth = auth_class(public_key, secret_key, self.api_version)  # type: ignore
 
         self.rest_client = Client(
             base_url=api_base,
@@ -236,23 +244,6 @@ class Uploadcare:
         self.tags_api = TagsAPI(client=self.rest_client, **api_config)  # type: ignore
         self.addons_api = AddonsAPI(client=self.rest_client, **api_config)  # type: ignore
         self.url_api = URLAPI(client=self.cdn_client, **api_config)
-
-        # Account-scoped: works with every project of the token's user, not
-        # only with `public_key`. Has its own auth: Project API requests must
-        # not carry `X-Uploadcare-Pub-Key`.
-        self._account_project_api: AccountProjectAPIClient | None = (
-            AccountProjectAPIClient(
-                token=oauth_token,
-                api_base=account_project_api_base or api_base,
-                verify_api_ssl=verify_api_ssl,
-                retry_throttled=retry_throttled,
-                user_agent_extension=user_agent_extension,
-                timeout=timeout,
-                transport=transport,
-            )
-            if oauth_token
-            else None
-        )
 
     @property
     def account_project_api(self) -> AccountProjectAPIClient:
@@ -1215,10 +1206,7 @@ class Uploadcare:
                 "the client is not authorized with OAuth: "
                 "pass `oauth_token` to use an access token"
             )
-        token = self.oauth.set_access_token(token)
-        if self._account_project_api is not None:
-            self._account_project_api.set_access_token(token)
-        return token
+        return self.oauth.set_access_token(token)
 
     def generate_upload_signature(self) -> tuple[int, str]:
         """Expiration and signature for signed uploads."""
