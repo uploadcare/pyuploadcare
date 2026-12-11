@@ -32,7 +32,6 @@ from pyuploadcare import (
     UploadsFeatureInfo,
     UsageMetricName,
 )
-from pyuploadcare.api.project_entities import API_UNITS
 from pyuploadcare.exceptions import (
     APIError,
     AuthenticationError,
@@ -446,7 +445,7 @@ def test_update_project_is_partial_post(client, server):
 
 
 @pytest.mark.parametrize("as_dict", [False, True])
-def test_uploads_limits_are_set_in_millions(client, server, as_dict):
+def test_uploads_limits_are_in_bytes_and_pixels(client, server, as_dict):
     server.respond(
         payload={
             **PROJECT_JSON,
@@ -460,14 +459,15 @@ def test_uploads_limits_are_set_in_millions(client, server, as_dict):
     )
 
     features = ProjectFeatures(
-        uploads=UploadsFeature(filesize_limit=10, image_resolution_limit=25)
+        uploads=UploadsFeature(
+            filesize_limit=10_000_000, image_resolution_limit=25_000_000
+        )
     )
     project = client.update_project(
         PUB_KEY,
         features=(features.model_dump(exclude_unset=True) if as_dict else features),
     )
 
-    # Sent in bytes and pixels, a decimal megabyte being 10^6 bytes.
     assert server.last_json() == {
         "features": {
             "uploads": {
@@ -476,27 +476,15 @@ def test_uploads_limits_are_set_in_millions(client, server, as_dict):
             }
         },
     }
-    # Parsed back to megabytes.
     assert project.features is not None
     assert project.features.uploads is not None
-    assert project.features.uploads.filesize_limit == 20
-    assert project.features.uploads.image_resolution_limit == 50
-
-
-def test_uploads_limits_are_dumped_in_millions():
-    uploads = UploadsFeature(filesize_limit=10, image_resolution_limit=25)
-
-    # Outside of the API requests the limits stay in MB and megapixels.
-    expected = {"filesize_limit": 10, "image_resolution_limit": 25}
-    assert uploads.model_dump(exclude_unset=True) == expected
-    assert uploads.model_dump(exclude_unset=True, by_alias=True) == expected
+    assert project.features.uploads.filesize_limit == 20_000_000
+    assert project.features.uploads.image_resolution_limit == 50_000_000
 
 
 @pytest.mark.parametrize("model", [UploadsFeature, UploadsFeatureInfo])
 @pytest.mark.parametrize("mode", ["validation", "serialization"])
 def test_uploads_schema_keeps_the_api_field_names(model, mode):
-    # Tools built on the models publish this schema: it must name the
-    # fields as the API does, and the same in both directions.
     properties = model.model_json_schema(mode=mode)["properties"]
 
     assert set(properties) == {
@@ -507,31 +495,14 @@ def test_uploads_schema_keeps_the_api_field_names(model, mode):
     }
 
 
-@pytest.mark.parametrize(
-    "value,expected", [(0, 0), (999_999, 0), (1_500_000, 1), (5_000_000, 5)]
-)
-def test_uploads_limits_in_response_round_down(client, server, value, expected):
-    # The server stores whole megabytes and rounds down the same way. A plan
-    # limit, returned when the project has none, need not be a multiple.
-    server.respond(
-        payload={
-            **PROJECT_JSON,
-            "features": {"uploads": {"filesize_limit": value}},
-        }
-    )
-
-    project = client.get_project(PUB_KEY)
-
-    assert project.features.uploads.filesize_limit == expected
-
-
 @pytest.mark.parametrize("field", ["filesize_limit", "image_resolution_limit"])
-@pytest.mark.parametrize("value", ["1000000", 1e6, 100_000_000, -1_000_000])
-def test_uploads_limits_in_response_are_converted_whatever_the_value(
-    client, server, field, value
-):
-    # Responses are not held to the request constraints: a higher-tier plan
-    # may allow more than the request models accept.
+@pytest.mark.parametrize(
+    "value",
+    ["1000000", 1e6, 0, 999_999, 1_500_000, 1_500_000.0, 100_000_000, -1_000_000],
+)
+def test_uploads_limits_in_response_are_kept_as_is(client, server, field, value):
+    # A plan limit, returned when the project has none, need not be a whole
+    # megabyte, and a higher-tier plan may exceed the request maximum.
     server.respond(
         payload={
             **PROJECT_JSON,
@@ -541,7 +512,7 @@ def test_uploads_limits_in_response_are_converted_whatever_the_value(
 
     project = client.get_project(PUB_KEY)
 
-    assert getattr(project.features.uploads, field) == int(value) // 1_000_000
+    assert getattr(project.features.uploads, field) == int(value)
 
 
 @pytest.mark.parametrize("field", ["filesize_limit", "image_resolution_limit"])
@@ -558,59 +529,58 @@ def test_uploads_limits_in_response_must_be_integers(client, server, field, valu
         client.get_project(PUB_KEY)
 
 
-def test_project_units_roundtrip_without_mutating_response():
+def test_upload_limits_survive_get_update_round_trip(client, server):
+    server.respond(
+        payload={
+            **PROJECT_JSON,
+            "features": {"uploads": {"filesize_limit": 20_000_000}},
+        }
+    )
+    server.respond(payload=PROJECT_JSON)
+    uploads = client.get_project(PUB_KEY).features.uploads
+
+    client.update_project(
+        PUB_KEY,
+        features=ProjectFeatures(
+            uploads=UploadsFeature(filesize_limit=uploads.filesize_limit)
+        ),
+    )
+
+    assert server.last_json() == {
+        "features": {"uploads": {"filesize_limit": 20_000_000}}
+    }
+
+
+def test_project_roundtrip_without_mutating_response():
     raw = deepcopy(PROJECT_JSON)
     original = deepcopy(raw)
-    # Raw API JSON may carry fields unknown to the SDK, as responses do.
-    project = Project.model_validate(raw, context=API_UNITS)
+    project = Project.model_validate(raw)
 
     assert raw == original
-    # Without the context the limits stay in MB and megapixels.
     assert Project.model_validate_json(project.model_dump_json()) == project
     assert project.features is not None
     assert project.features.uploads is not None
-    assert project.features.uploads.image_resolution_limit == 75
+    assert project.features.uploads.image_resolution_limit == 75_000_000
 
 
 @pytest.mark.parametrize(
-    "uploads,expected",
+    "uploads",
     [
-        ({}, {}),
-        ({"autostore": False}, {"autostore": False}),
-        (
-            {"filesize_limit": None, "image_resolution_limit": None},
-            {"filesize_limit": None, "image_resolution_limit": None},
-        ),
-        (
-            {"filesize_limit": 1, "image_resolution_limit": 75},
-            {
-                "filesize_limit": 1_000_000,
-                "image_resolution_limit": 75_000_000,
-            },
-        ),
+        {},
+        {"autostore": False},
+        {"filesize_limit": None, "image_resolution_limit": None},
+        {"filesize_limit": 1_000_000, "image_resolution_limit": 75_000_000},
     ],
 )
-def test_create_project_upload_limits(client, server, uploads, expected):
+def test_create_project_upload_limits(client, server, uploads):
     server.respond(payload=PROJECT_JSON)
 
-    project = client.create_project("Test", features={"uploads": uploads})
+    client.create_project("Test", features={"uploads": uploads})
 
     assert server.last_json() == {
         "name": "Test",
-        "features": {"uploads": expected},
+        "features": {"uploads": uploads},
     }
-    assert project.features.uploads.image_resolution_limit == 75
-
-
-def test_list_projects_converts_units_on_every_page(client, server):
-    server.respond(payload=page([PROJECT_JSON], next_=f"{API_BASE}projects/?from=b"))
-    server.respond(payload=page([PROJECT_JSON]))
-
-    projects = list(client.list_projects())
-
-    assert len(projects) == 2
-    for project in projects:
-        assert project.features.uploads.image_resolution_limit == 75
 
 
 @pytest.mark.parametrize("field", ["filesize_limit", "image_resolution_limit"])
@@ -710,12 +680,13 @@ def test_update_project_adaptive_bitrate_streaming_profiles(client, server):
     [
         {"uploads": {"autostor": False}},  # misspelled key
         {"no_such_feature": {"is_enabled": True}},
-        {"uploads": {"image_resolution_limit": -1}},  # below the minimum
         {"uploads": {"image_resolution_limit": 0}},  # below 1 megapixel
-        {"uploads": {"image_resolution_limit": 76}},  # above the maximum
-        {"uploads": {"filesize_limit": -1}},  # below the minimum
-        # Pixels instead of megapixels.
-        {"uploads": {"image_resolution_limit": 25_000_000}},
+        {"uploads": {"image_resolution_limit": 76_000_000}},  # above 75 megapixels
+        {"uploads": {"image_resolution_limit": 1_500_000}},  # not whole megapixels
+        {"uploads": {"filesize_limit": -1_000_000}},  # below the minimum
+        {"uploads": {"filesize_limit": 1_500_000}},  # not whole megabytes
+        # Megapixels instead of pixels.
+        {"uploads": {"image_resolution_limit": 25}},
         # Duplicate resolutions.
         {
             "adaptive_bitrate_streaming": {
@@ -843,7 +814,7 @@ def test_responses_are_not_held_to_request_constraints(client, server, profiles)
     features = project.features
     assert isinstance(features, ProjectFeaturesInfo)
     assert features.uploads is not None
-    assert features.uploads.image_resolution_limit == 100
+    assert features.uploads.image_resolution_limit == 100_000_000
     assert features.adaptive_bitrate_streaming is not None
     assert features.adaptive_bitrate_streaming.profiles is not None
 
@@ -891,9 +862,13 @@ def test_request_schema_has_the_constraints():
     uploads = _properties(schema, "UploadsFeature")
     profile = _properties(schema, "AdaptiveBitrateStreamingProfile")
     limit = uploads["image_resolution_limit"]["anyOf"][0]
+    filesize = uploads["filesize_limit"]["anyOf"][0]
 
-    assert limit["maximum"] == 75
-    assert limit["minimum"] == 1
+    assert limit["maximum"] == 75_000_000
+    assert limit["minimum"] == 1_000_000
+    assert limit["multipleOf"] == 1_000_000
+    assert filesize["minimum"] == 0
+    assert filesize["multipleOf"] == 1_000_000
     assert schema["$defs"]["AdaptiveBitrateStreamingProfiles"]["required"] == ["h264"]
     assert profile["resolutions"]["minItems"] == 1
     assert profile["resolutions"]["maxItems"] == 8
