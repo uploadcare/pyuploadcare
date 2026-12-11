@@ -369,6 +369,72 @@ def test_uploadcare_treats_blank_oauth_token_as_none(token, make_uploadcare):
     assert headers["Authorization"].startswith("Uploadcare demopublickey:")
 
 
+@pytest.mark.parametrize(
+    "env,expected",
+    [
+        (
+            {"UPLOADCARE_API_BASE": "https://staging.example/"},
+            "https://staging.example/",
+        ),
+        (
+            {
+                "UPLOADCARE_API_BASE": "https://staging.example/",
+                "UPLOADCARE_PROJECT_API_BASE": "https://projects.example/",
+            },
+            "https://projects.example/",
+        ),
+    ],
+)
+def test_project_api_base_follows_api_base_env(env, expected):
+    # Settings are read at import time, hence a fresh interpreter.
+    code = (
+        "from pyuploadcare import AccountProjectAPIClient, Uploadcare; "
+        "print(AccountProjectAPIClient(token='t').api_base); "
+        "print(Uploadcare(public_key='pub', oauth_token='t')"
+        ".account_project_api.api_base)"
+    )
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("UPLOADCARE_API_BASE", "UPLOADCARE_PROJECT_API_BASE")
+    }
+
+    output = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert output.split() == [expected, expected]
+
+
+def test_uploadcare_account_project_api_follows_api_base(make_uploadcare):
+    server = TokenServer("token")
+    uploadcare = make_uploadcare(
+        server, oauth_token="token", api_base="https://staging.example/"
+    )
+
+    list(uploadcare.account_project_api.list_projects())
+
+    assert server.requests[0].url.host == "staging.example"
+
+
+def test_uploadcare_account_project_api_base_overrides_api_base(make_uploadcare):
+    server = TokenServer("token")
+    uploadcare = make_uploadcare(
+        server,
+        oauth_token="token",
+        api_base="https://staging.example/",
+        account_project_api_base="https://projects.example/",
+    )
+
+    list(uploadcare.account_project_api.list_projects())
+
+    assert server.requests[0].url.host == "projects.example"
+
+
 def test_sets_public_key_header_when_given():
     server = TokenServer("token")
 

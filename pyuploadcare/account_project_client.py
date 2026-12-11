@@ -55,7 +55,9 @@ class AccountProjectAPIClient:
 
     Args:
         - token: OAuth access token.
-        - api_base: Project API base url.
+        - api_base: Project API base url. Defaults to the REST API base
+          url (``UPLOADCARE_API_BASE``): the Project API is served by the
+          same host. ``UPLOADCARE_PROJECT_API_BASE`` overrides it.
         - verify_api_ssl: Verify Project API SSL certificate.
         - retry_throttled: Amount of retries after throttling header received.
         - user_agent_extension: Extra suffix to user agent to identify client.
@@ -71,7 +73,7 @@ class AccountProjectAPIClient:
     def __init__(
         self,
         token: str | None = None,
-        api_base=conf.project_api_base,
+        api_base=conf.project_api_base or conf.api_base,
         verify_api_ssl=conf.verify_api_ssl,
         retry_throttled=conf.retry_throttled,
         user_agent_extension=conf.user_agent_extension,
