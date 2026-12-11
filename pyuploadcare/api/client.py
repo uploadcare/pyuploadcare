@@ -187,7 +187,11 @@ class Client(HTTPXClient):
             f"content: {str(response.content)}; headers: {response.headers}"
         )
 
-        body = response.content.decode()
+        body = (
+            response.content.decode()
+            if response.status_code >= 400 and response.status_code != 429
+            else ""
+        )
 
         if response.status_code == 401:
             raise AuthenticationError(body, response=response)
