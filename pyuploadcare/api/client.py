@@ -25,6 +25,7 @@ from pyuploadcare.exceptions import (
     APIError,
     AuthenticationError,
     InvalidRequestError,
+    PermissionDeniedError,
     ThrottledRequestError,
 )
 
@@ -186,8 +187,11 @@ class Client(HTTPXClient):
             f"content: {str(response.content)}; headers: {response.headers}"
         )
 
-        if response.status_code in (401, 403):
+        if response.status_code == 401:
             raise AuthenticationError(response.content.decode())
+
+        if response.status_code == 403:
+            raise PermissionDeniedError(response.content.decode())
 
         if response.status_code in (400, 404):
             raise InvalidRequestError(response.content.decode())

@@ -15,6 +15,7 @@ from pyuploadcare.exceptions import (
     AuthenticationError,
     InvalidParamError,
     InvalidRequestError,
+    PermissionDeniedError,
     ThrottledRequestError,
 )
 
@@ -215,7 +216,7 @@ def test_get_upload_info_accepts_file_and_uuid():
         (400, InvalidRequestError),
         (404, InvalidRequestError),
         (401, AuthenticationError),
-        (403, AuthenticationError),
+        (403, PermissionDeniedError),
         (429, ThrottledRequestError),
     ],
 )

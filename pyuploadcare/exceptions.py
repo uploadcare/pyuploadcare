@@ -21,7 +21,11 @@ class TimeoutError(UploadcareException):
 
 
 class AuthenticationError(UploadcareException):
-    """Authentication with Uploadcare's API errors."""
+    """The credentials were rejected (HTTP 401)."""
+
+
+class PermissionDeniedError(UploadcareException):
+    """The request is not allowed (HTTP 403), e.g. by the project's plan."""
 
 
 class APIError(UploadcareException):

@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `transport` argument of `Uploadcare` for a custom httpx2 transport.
 - `details` field of `AddonResponse` with error info of a failed addon execution.
 - Support for OAuth 2.0 access token
+- `PermissionDeniedError` for HTTP 403 responses.
 
 
 ### Changed
@@ -27,6 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Accept` and `Content-Type` headers. If you use these auth classes with your
   own client, send `Accept: application/vnd.uploadcare-v0.7+json` and
   `Content-Type: application/json`.
+- **Breaking**: HTTP 403 raises `PermissionDeniedError` instead of
+  `AuthenticationError`, which is now raised only for HTTP 401. If you catch
+  `AuthenticationError` to handle 403, catch `PermissionDeniedError` as well.
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 

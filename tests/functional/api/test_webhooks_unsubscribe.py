@@ -13,6 +13,7 @@ from pyuploadcare.exceptions import (
     AuthenticationError,
     InvalidParamError,
     InvalidRequestError,
+    PermissionDeniedError,
 )
 
 
@@ -96,7 +97,7 @@ def test_unsubscribe_rejects_invalid_target_url(target_url):
         (400, InvalidRequestError),
         (404, InvalidRequestError),
         (401, AuthenticationError),
-        (403, AuthenticationError),
+        (403, PermissionDeniedError),
     ],
 )
 def test_unsubscribe_errors(status, error):
