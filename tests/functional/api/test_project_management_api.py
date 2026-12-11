@@ -21,6 +21,7 @@ from pyuploadcare import (
     AdaptiveBitrateStreamingProfile,
     AdaptiveBitrateStreamingProfiles,
     AdaptiveBitrateStreamingResolution,
+    AutoModeration,
     ModerationThreshold,
     ModerationThresholdInfo,
     Project,
@@ -28,6 +29,7 @@ from pyuploadcare import (
     ProjectFeatures,
     ProjectFeaturesInfo,
     ProjectUpdate,
+    UnsafeContentDetectionFeature,
     UploadsFeature,
     UploadsFeatureInfo,
     UsageMetricName,
@@ -156,9 +158,10 @@ def page(results, next_=None, total=None, per_page=20):
 # Client and auth
 
 
-def test_token_is_required():
+@pytest.mark.parametrize("token", [None, "", "  ", b""])
+def test_token_must_be_non_empty(token):
     with pytest.raises(ValueError):
-        AccountProjectAPIClient(token=None)
+        AccountProjectAPIClient(token=token)
 
 
 def test_requests_carry_bearer_token_and_json_headers(client, server):
@@ -708,6 +711,13 @@ def test_update_project_adaptive_bitrate_streaming_profiles(client, server):
                 }
             }
         },
+        # Values outside the API's enums.
+        {"unsafe_content_detection": {"auto_moderation": "bogus"}},
+        {
+            "adaptive_bitrate_streaming": {
+                "profiles": {"h264": {"resolutions": ["720p", "999p"]}}
+            }
+        },
     ],
 )
 def test_update_project_rejects_invalid_features(client, server, features):
@@ -884,11 +894,61 @@ def test_request_schema_has_the_constraints():
     assert "threshold_percentage" in threshold["required"]
 
 
-def test_update_project_requires_changes(client, server):
-    with pytest.raises(InvalidParamError):
-        client.update_project(PUB_KEY)
+@pytest.mark.parametrize(
+    "features",
+    [
+        None,
+        {},
+        ProjectFeatures(),
+        {"uploads": {}},
+        ProjectFeatures(uploads=UploadsFeature()),
+    ],
+)
+def test_update_project_requires_changes(client, server, features):
+    with pytest.raises(InvalidParamError, match="nothing to update"):
+        client.update_project(PUB_KEY, features=features)
 
     assert server.requests == []
+
+
+def test_update_project_sends_a_limit_reset(client, server):
+    server.respond(payload=PROJECT_JSON)
+
+    client.update_project(PUB_KEY, features={"uploads": {"filesize_limit": None}})
+
+    assert server.last_json() == {"features": {"uploads": {"filesize_limit": None}}}
+
+
+def test_update_project_sends_enum_values(client, server):
+    server.respond(payload=PROJECT_JSON)
+
+    client.update_project(
+        PUB_KEY,
+        features=ProjectFeatures(
+            unsafe_content_detection=UnsafeContentDetectionFeature(
+                auto_moderation=AutoModeration.REMOVE_FILES
+            ),
+            adaptive_bitrate_streaming=AdaptiveBitrateStreamingFeature(
+                profiles=AdaptiveBitrateStreamingProfiles(
+                    h264=AdaptiveBitrateStreamingProfile(
+                        resolutions=[
+                            AdaptiveBitrateStreamingResolution.R360P,
+                            "720p",
+                        ]
+                    )
+                )
+            ),
+        ),
+    )
+
+    assert server.last_json() == {
+        "features": {
+            "unsafe_content_detection": {"auto_moderation": "remove_files"},
+            "adaptive_bitrate_streaming": {
+                "profiles": {"h264": {"resolutions": ["360p", "720p"]}}
+            },
+        }
+    }
 
 
 def test_delete_project(client, server):
@@ -1134,6 +1194,7 @@ def test_set_empty_moderation_thresholds_clears_them(client, server):
             {"category_id": 4, "threshold_percentage": "2"},
         ],
         {"category_id": 4, "threshold_percentage": "1"},  # not a list
+        [{"category_id": 4, "file_type": "video", "threshold_percentage": "1"}],
     ],
 )
 def test_set_moderation_thresholds_validates(client, server, thresholds):

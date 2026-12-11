@@ -17,7 +17,7 @@ from pyuploadcare.api.account_project_api import (
     validate_project_data,
 )
 from pyuploadcare.api.auth import AccessToken, UploadcareOAuth
-from pyuploadcare.api.client import Client
+from pyuploadcare.api.client import DEFAULT_SSL_CONTEXT, Client
 from pyuploadcare.api.project_entities import (
     CombinedUsage,
     ModerationCategory,
@@ -29,10 +29,6 @@ from pyuploadcare.api.project_entities import (
     UsageMetric,
     UsageMetricName,
 )
-from pyuploadcare.exceptions import InvalidParamError
-
-
-DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 
 
 class AccountProjectAPIClient:
@@ -58,17 +54,14 @@ class AccountProjectAPIClient:
 
     def __init__(
         self,
-        token: str | AccessToken | None = None,
-        api_base=conf.project_api_base or conf.api_base,
-        verify_api_ssl=conf.verify_api_ssl,
-        retry_throttled=conf.retry_throttled,
-        user_agent_extension=conf.user_agent_extension,
+        token: str | bytes | AccessToken,
+        api_base: str = conf.project_api_base or conf.api_base,
+        verify_api_ssl: bool | str | ssl.SSLContext = conf.verify_api_ssl,
+        retry_throttled: int = conf.retry_throttled,
+        user_agent_extension: str | None = conf.user_agent_extension,
         timeout=conf.timeout,
         transport: BaseTransport | None = None,
-    ):
-        if not token:
-            raise ValueError("token is required")
-
+    ) -> None:
         self.api_base = api_base
         self.verify_api_ssl = verify_api_ssl
         self.retry_throttled = retry_throttled
@@ -97,7 +90,7 @@ class AccountProjectAPIClient:
         self.moderation_api = AccountProjectModerationAPI(client=self.http_client)
         self.meta_api = AccountProjectMetaAPI(client=self.http_client)
 
-    def set_access_token(self, token: str) -> str:
+    def set_access_token(self, token: str | bytes) -> str:
         """Replace the access token."""
         return self.auth.set_access_token(token)
 
@@ -188,8 +181,6 @@ class AccountProjectAPIClient:
             is_search_index_allowed=is_search_index_allowed,
             features=features,
         )
-        if not data.model_fields_set:
-            raise InvalidParamError("nothing to update")
         return self.projects_api.update(project, data)
 
     def delete_project(self, project: ProjectOrPubKey) -> None:

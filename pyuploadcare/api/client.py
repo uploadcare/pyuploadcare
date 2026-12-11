@@ -1,6 +1,7 @@
-__all__ = ["Client"]
+__all__ = ["DEFAULT_SSL_CONTEXT", "Client"]
 
 import logging
+import ssl
 import time
 import typing
 from platform import python_implementation, python_version
@@ -31,6 +32,9 @@ from pyuploadcare.exceptions import (
 
 
 logger = logging.getLogger("pyuploadcare")
+
+# Loading the CA bundle is slow: one context for every client.
+DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 
 
 class Client(HTTPXClient):

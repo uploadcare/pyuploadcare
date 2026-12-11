@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from re import Pattern
 from typing import Any, cast
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 from pyuploadcare.api.base import API, PageMixin, ResponseOrEntity, _iterate_pages
 from pyuploadcare.api.client import Client
@@ -39,16 +39,6 @@ ProjectPayload = ProjectUpdate | dict[str, Any]
 ThresholdPayload = ModerationThreshold | ModerationThresholdInfo | dict[str, Any]
 
 
-def _pub_key(project: ProjectOrPubKey) -> str:
-    if isinstance(project, Project):
-        if not project.pub_key:
-            raise InvalidParamError("project has no `pub_key`")
-        return project.pub_key
-    if not isinstance(project, str):
-        raise InvalidParamError("project must be a `Project` or a public key string")
-    return project
-
-
 def validate_project_data(data: ProjectPayload) -> ProjectUpdate:
     """Validate data as ``ProjectUpdate``; unknown keys raise."""
     if isinstance(data, ProjectUpdate):
@@ -69,33 +59,6 @@ def validate_project_data(data: ProjectPayload) -> ProjectUpdate:
         raise InvalidParamError(f"Invalid project data: {exc}") from exc
 
 
-def _project_payload(data: ProjectPayload) -> dict[str, Any]:
-    return validate_project_data(data).to_payload()
-
-
-def _validate_threshold(item: ThresholdPayload) -> ModerationThreshold:
-    if isinstance(item, ModerationThresholdInfo):
-        item = item.model_dump(include=set(ModerationThreshold.model_fields))
-    try:
-        return ModerationThreshold.model_validate(item)
-    except ValidationError as exc:
-        raise InvalidParamError(
-            f"Invalid moderation threshold {item!r}: {exc}"
-        ) from exc
-
-
-def _check_page_limits(limit: int | None, request_limit: int | None) -> None:
-    require_optional_int("limit", limit)
-    require_optional_int("request_limit", request_limit)
-    require_range("limit", limit, minimum=0)
-    require_range(
-        "request_limit",
-        request_limit,
-        minimum=1,
-        maximum=PROJECT_API_MAX_PAGE_SIZE,
-    )
-
-
 class AccountProjectAPIBase(API):
     resource_type = "projects"
     resource_id_pattern = RE_PUB_KEY
@@ -103,12 +66,15 @@ class AccountProjectAPIBase(API):
     def __init__(self, client: Client) -> None:
         super().__init__(client=client, public_key="")
 
-    def _parse_response(
+    def _call(
         self,
-        raw_resource: dict[str, Any],
+        method: str,
+        url: str,
         response_class: type[ResponseOrEntity],
+        json: Any = None,
     ) -> ResponseOrEntity:
-        return TypeAdapter(response_class).validate_python(raw_resource, extra="ignore")
+        raw = self._client.request(method, url, json=json).json()
+        return self._parse_response(raw, response_class)
 
     def _project_url(
         self,
@@ -146,12 +112,7 @@ class AccountProjectAPIBase(API):
 class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
     """Projects and their settings."""
 
-    response_classes = {
-        "list": ProjectListResponse,
-        "retrieve": Project,
-        "create": Project,
-        "update": Project,
-    }
+    response_classes = {"list": ProjectListResponse}
 
     def list(
         self,
@@ -183,36 +144,25 @@ class AccountProjectsAPI(AccountProjectAPIBase, PageMixin):
 
     def count(self) -> int:
         url = self._build_url(query_parameters={"limit": 1})
-        response_class = self._get_response_class("list")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(ProjectListResponse, response).total
+        return self._call("GET", url, ProjectListResponse).total
 
     def retrieve(self, project: ProjectOrPubKey) -> Project:
-        url = self._project_url(project)
-        response_class = self._get_response_class("retrieve")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(Project, response)
+        return self._call("GET", self._project_url(project), Project)
 
     def create(self, data: ProjectPayload) -> Project:
         payload = _project_payload(data)
         if not payload.get("name"):
             raise InvalidParamError("`name` is required to create a project")
 
-        url = self._build_url()
-        response_class = self._get_response_class("create")
-        json_response = self._client.post(url, json=payload).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(Project, response)
+        return self._call("POST", self._build_url(), Project, json=payload)
 
     def update(self, project: ProjectOrPubKey, data: ProjectPayload) -> Project:
         payload = _project_payload(data)
+        if not _has_changes(payload):
+            raise InvalidParamError("nothing to update")
+
         url = self._project_url(project)
-        response_class = self._get_response_class("update")
-        json_response = self._client.post(url, json=payload).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(Project, response)
+        return self._call("POST", url, Project, json=payload)
 
     def delete(self, project: ProjectOrPubKey) -> None:
         self._client.delete(self._project_url(project))
@@ -225,10 +175,42 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
     timezone-aware.
     """
 
-    response_classes = {
-        "combined": CombinedUsage,
-        "metric": UsageMetric,
-    }
+    def combined(
+        self,
+        project: ProjectOrPubKey,
+        date_from: datetime,
+        date_to: datetime,
+    ) -> CombinedUsage:
+        """All metrics by day."""
+        url = self._project_url(
+            project,
+            suffix="usage",
+            query_parameters=self._date_range(date_from, date_to),
+        )
+        return self._call("GET", url, CombinedUsage)
+
+    def metric(
+        self,
+        project: ProjectOrPubKey,
+        metric: UsageMetricName | str,
+        date_from: datetime,
+        date_to: datetime,
+    ) -> UsageMetric:
+        """One metric by day. ``operations`` needs a plan that includes it."""
+        try:
+            metric_name = UsageMetricName(metric).value
+        except ValueError:
+            known = ", ".join(m.value for m in UsageMetricName)
+            raise InvalidParamError(
+                f"Unknown usage metric {metric!r}, expected one of: {known}"
+            ) from None
+
+        url = self._project_url(
+            project,
+            suffix=f"usage/{metric_name}",
+            query_parameters=self._date_range(date_from, date_to),
+        )
+        return self._call("GET", url, UsageMetric)
 
     @staticmethod
     def _date_range(date_from: datetime, date_to: datetime) -> dict[str, str]:
@@ -248,59 +230,26 @@ class AccountProjectUsageAPI(AccountProjectAPIBase):
             )
         return {"from": from_.isoformat(), "to": to.isoformat()}
 
-    def combined(
-        self,
-        project: ProjectOrPubKey,
-        date_from: datetime,
-        date_to: datetime,
-    ) -> CombinedUsage:
-        """All metrics by day."""
-        url = self._project_url(
-            project,
-            suffix="usage",
-            query_parameters=self._date_range(date_from, date_to),
-        )
-        response_class = self._get_response_class("combined")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(CombinedUsage, response)
-
-    def metric(
-        self,
-        project: ProjectOrPubKey,
-        metric: UsageMetricName | str,
-        date_from: datetime,
-        date_to: datetime,
-    ) -> UsageMetric:
-        """One metric by day. ``operations`` needs a plan that includes it."""
-        try:
-            metric_name = UsageMetricName(metric).value
-        except ValueError:
-            known = ", ".join(m.value for m in UsageMetricName)
-            raise InvalidParamError(
-                f"Unknown usage metric {metric!r}, expected one of: {known}"
-            )
-
-        url = self._project_url(
-            project,
-            suffix=f"usage/{metric_name}",
-            query_parameters=self._date_range(date_from, date_to),
-        )
-        response_class = self._get_response_class("metric")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(UsageMetric, response)
-
 
 class AccountProjectModerationAPI(AccountProjectAPIBase):
     """Moderation thresholds. Need unsafe content detection on the plan."""
 
-    response_classes = {
-        "get": ModerationThresholdsResponse,
-        "set": ModerationThresholdsResponse,
-    }
-
     _SUFFIX = "moderation/thresholds"
+
+    def get(self, project: ProjectOrPubKey) -> list[ModerationThresholdInfo]:
+        url = self._project_url(project, suffix=self._SUFFIX)
+        return self._call("GET", url, ModerationThresholdsResponse).thresholds
+
+    def set(
+        self,
+        project: ProjectOrPubKey,
+        thresholds: Iterable[ThresholdPayload],
+    ) -> list[ModerationThresholdInfo]:
+        """Replace all thresholds; an empty collection clears them."""
+        payload = self._thresholds_payload(thresholds)
+        url = self._project_url(project, suffix=self._SUFFIX)
+        response = self._call("PUT", url, ModerationThresholdsResponse, json=payload)
+        return response.thresholds
 
     @staticmethod
     def _thresholds_payload(
@@ -322,46 +271,63 @@ class AccountProjectModerationAPI(AccountProjectAPIBase):
             payload.append(threshold.to_payload())
         return payload
 
-    def get(self, project: ProjectOrPubKey) -> list[ModerationThresholdInfo]:
-        url = self._project_url(project, suffix=self._SUFFIX)
-        response_class = self._get_response_class("get")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(ModerationThresholdsResponse, response).thresholds
-
-    def set(
-        self,
-        project: ProjectOrPubKey,
-        thresholds: Iterable[ThresholdPayload],
-    ) -> list[ModerationThresholdInfo]:
-        """Replace all thresholds; an empty collection clears them."""
-        payload = self._thresholds_payload(thresholds)
-        url = self._project_url(project, suffix=self._SUFFIX)
-        response_class = self._get_response_class("set")
-        json_response = self._client.put(url, json=payload).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(ModerationThresholdsResponse, response).thresholds
-
 
 class AccountProjectMetaAPI(AccountProjectAPIBase):
     resource_type = "meta"
-    response_classes = {
-        "mime_types": MimeTypesResponse,
-        "moderation_categories": ModerationCategoriesResponse,
-    }
 
     def mime_types(self) -> list[str]:
         """MIME types for ``mime_type_filtering``."""
         url = self._build_url(suffix="mime/types")
-        response_class = self._get_response_class("mime_types")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(MimeTypesResponse, response).mime_types
+        return self._call("GET", url, MimeTypesResponse).mime_types
 
     def moderation_categories(self) -> list[ModerationCategory]:
         """Moderation categories as a flat list of the tree."""
         url = self._build_url(suffix="moderation/categories")
-        response_class = self._get_response_class("moderation_categories")
-        json_response = self._client.get(url).json()
-        response = self._parse_response(json_response, response_class)
-        return cast(ModerationCategoriesResponse, response).categories
+        return self._call("GET", url, ModerationCategoriesResponse).categories
+
+
+def _pub_key(project: ProjectOrPubKey) -> str:
+    if isinstance(project, Project):
+        if not project.pub_key:
+            raise InvalidParamError("project has no `pub_key`")
+        return project.pub_key
+    if not isinstance(project, str):
+        raise InvalidParamError("project must be a `Project` or a public key string")
+    return project
+
+
+def _project_payload(data: ProjectPayload) -> dict[str, Any]:
+    return validate_project_data(data).to_payload()
+
+
+def _has_changes(payload: Any) -> bool:
+    """False for a payload of nothing but empty objects, e.g. ``{"features": {}}``.
+
+    ``None`` is a change: it resets a setting, such as an upload limit.
+    """
+    if isinstance(payload, dict):
+        return any(_has_changes(value) for value in payload.values())
+    return True
+
+
+def _validate_threshold(item: ThresholdPayload) -> ModerationThreshold:
+    if isinstance(item, ModerationThresholdInfo):
+        item = item.model_dump(include=set(ModerationThreshold.model_fields))
+    try:
+        return ModerationThreshold.model_validate(item)
+    except ValidationError as exc:
+        raise InvalidParamError(
+            f"Invalid moderation threshold {item!r}: {exc}"
+        ) from exc
+
+
+def _check_page_limits(limit: int | None, request_limit: int | None) -> None:
+    require_optional_int("limit", limit)
+    require_optional_int("request_limit", request_limit)
+    require_range("limit", limit, minimum=0)
+    require_range(
+        "request_limit",
+        request_limit,
+        minimum=1,
+        maximum=PROJECT_API_MAX_PAGE_SIZE,
+    )

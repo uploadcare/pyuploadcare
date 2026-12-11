@@ -342,8 +342,8 @@ def test_clients_do_not_read_token_from_env():
         "print(Uploadcare(public_key='pub').oauth)\n"
         "try:\n"
         "    AccountProjectAPIClient()\n"
-        "except ValueError as error:\n"
-        "    print(error)\n"
+        "except TypeError:\n"
+        "    print('token is required')\n"
     )
     env = {**os.environ, "UPLOADCARE_OAUTH_TOKEN": "token"}
 
@@ -543,6 +543,25 @@ def test_uploadcare_account_project_api_requires_oauth(make_uploadcare):
 
     with pytest.raises(ValueError):
         uploadcare.account_project_api
+
+
+def test_uploadcare_account_project_api_is_created_on_first_use(make_uploadcare):
+    uploadcare = make_uploadcare(RecordingTransport(), oauth_token="token")
+
+    assert uploadcare._account_project_api is None
+    assert uploadcare.account_project_api is uploadcare.account_project_api
+
+
+def test_uploadcare_account_project_api_gets_a_token_set_before_first_use(
+    make_uploadcare,
+):
+    server = TokenServer("token2")
+    uploadcare = make_uploadcare(server, oauth_token="token1")
+
+    uploadcare.set_access_token("token2")
+    uploadcare.account_project_api.count_projects()
+
+    assert server.tokens == ["token2"]
 
 
 def test_uploadcare_account_project_api_uses_oauth_token_without_public_key(

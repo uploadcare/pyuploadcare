@@ -154,19 +154,19 @@ class MimeTypeFilteringFeature(ProjectFeature):
 
 
 class UnsafeContentDetectionFeature(ProjectFeature):
-    # One of `AutoModeration`.
-    auto_moderation: str | None = None
+    auto_moderation: AutoModeration | None = None
 
 
 class AdaptiveBitrateStreamingProfile(RequestEntity):
-    # `AdaptiveBitrateStreamingResolution` values.
-    resolutions: list[str] = Field(
+    resolutions: list[AdaptiveBitrateStreamingResolution] = Field(
         min_length=1, max_length=8, json_schema_extra={"uniqueItems": True}
     )
 
     @field_validator("resolutions")
     @classmethod
-    def _unique_resolutions(cls, value: list[str]) -> list[str]:
+    def _unique_resolutions(
+        cls, value: list[AdaptiveBitrateStreamingResolution]
+    ) -> list[AdaptiveBitrateStreamingResolution]:
         if len(set(value)) != len(value):
             raise ValueError("resolutions must be unique")
         return value
@@ -186,7 +186,7 @@ class AdaptiveBitrateStreamingProfiles(RequestEntity):
             if profile is not None
             for resolution in profile.resolutions
         }
-        if resolutions == {AdaptiveBitrateStreamingResolution.R240P.value}:
+        if resolutions == {AdaptiveBitrateStreamingResolution.R240P}:
             raise ValueError(
                 "at least one resolution across all profiles must be 360p or higher"
             )
@@ -262,8 +262,7 @@ class ModerationThresholdInfo(Entity):
 
 class ModerationThreshold(RequestEntity):
     category_id: int
-    # One of `ModerationFileType`.
-    file_type: str = ModerationFileType.IMAGE.value
+    file_type: ModerationFileType = ModerationFileType.IMAGE
     threshold_percentage: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
 
     @field_serializer("threshold_percentage")

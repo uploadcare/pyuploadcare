@@ -1,6 +1,5 @@
 import os
 import socket
-import ssl
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from time import time
@@ -24,8 +23,8 @@ from pyuploadcare.api import (
     WebhooksAPI,
 )
 from pyuploadcare.api.api import URLAPI
-from pyuploadcare.api.auth import AccessToken, UploadcareAuth, UploadcareOAuth
-from pyuploadcare.api.client import Client
+from pyuploadcare.api.auth import UploadcareAuth, UploadcareOAuth
+from pyuploadcare.api.client import DEFAULT_SSL_CONTEXT, Client
 from pyuploadcare.api.entities import (
     FileSearchInfo,
     ProjectInfo,
@@ -47,9 +46,6 @@ from pyuploadcare.helpers import (
 )
 from pyuploadcare.resources.file import FileFromUrl, UploadProgress
 from pyuploadcare.secure_url import BaseSecureUrlBuilder
-
-
-DEFAULT_SSL_CONTEXT = ssl.create_default_context()
 
 
 class Uploadcare:
@@ -161,25 +157,18 @@ class Uploadcare:
         if oauth_token and auth_class is not UploadcareAuth:
             raise ValueError("`auth_class` and `oauth_token` are mutually exclusive")
 
-        self.oauth: UploadcareOAuth | None = None
-        self._account_project_api: AccountProjectAPIClient | None = None
-        rest_auth: UploadcareAuth | UploadcareOAuth
+        self.oauth: UploadcareOAuth | None = (
+            UploadcareOAuth(oauth_token, public_key=public_key) if oauth_token else None
+        )
+        rest_auth: UploadcareAuth | UploadcareOAuth = (
+            self.oauth
+            if self.oauth is not None
+            else auth_class(public_key, secret_key, self.api_version)  # type: ignore
+        )
 
-        if oauth_token:
-            access_token = AccessToken(oauth_token)
-            self.oauth = UploadcareOAuth(access_token, public_key=public_key)
-            rest_auth = self.oauth
-            self._account_project_api = AccountProjectAPIClient(
-                token=access_token,
-                api_base=account_project_api_base or api_base,
-                verify_api_ssl=verify_api_ssl,
-                retry_throttled=retry_throttled,
-                user_agent_extension=user_agent_extension,
-                timeout=timeout,
-                transport=transport,
-            )
-        else:
-            rest_auth = auth_class(public_key, secret_key, self.api_version)  # type: ignore
+        self.account_project_api_base = account_project_api_base or api_base
+        self._transport = transport
+        self._account_project_api: AccountProjectAPIClient | None = None
 
         self.rest_client = Client(
             base_url=api_base,
@@ -250,10 +239,21 @@ class Uploadcare:
 
         Needs ``oauth_token``.
         """
-        if self._account_project_api is None:
+        if self.oauth is None:
             raise ValueError(
                 "the account-scoped Project API needs an OAuth access token: "
                 "pass `oauth_token`"
+            )
+        # Lazy initialization: created on first use.
+        if self._account_project_api is None:
+            self._account_project_api = AccountProjectAPIClient(
+                token=self.oauth.token,
+                api_base=self.account_project_api_base,
+                verify_api_ssl=self.verify_api_ssl,
+                retry_throttled=self.retry_throttled,
+                user_agent_extension=self.user_agent_extension,
+                timeout=self.timeout,
+                transport=self._transport,
             )
         return self._account_project_api
 
