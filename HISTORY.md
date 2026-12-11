@@ -17,6 +17,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `details` field of `AddonResponse` with error info of a failed addon execution.
 - Support for OAuth 2.0 access token
 - `PermissionDeniedError` for HTTP 403 responses.
+- `response` of API errors, and their `bearer_challenge`: the params of the
+  `WWW-Authenticate: Bearer` challenge of an OAuth error (`invalid_token`,
+  `invalid_request`, `insufficient_scope` with the missing `scope`).
 
 
 ### Changed

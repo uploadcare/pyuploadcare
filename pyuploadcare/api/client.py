@@ -187,14 +187,16 @@ class Client(HTTPXClient):
             f"content: {str(response.content)}; headers: {response.headers}"
         )
 
+        body = response.content.decode()
+
         if response.status_code == 401:
-            raise AuthenticationError(response.content.decode())
+            raise AuthenticationError(body, response=response)
 
         if response.status_code == 403:
-            raise PermissionDeniedError(response.content.decode())
+            raise PermissionDeniedError(body, response=response)
 
         if response.status_code in (400, 404):
-            raise InvalidRequestError(response.content.decode())
+            raise InvalidRequestError(body, response=response)
 
         if response.status_code == 429:
             raise ThrottledRequestError(response)
@@ -202,7 +204,7 @@ class Client(HTTPXClient):
         try:
             response.raise_for_status()
         except HTTPStatusError:
-            raise APIError(response.content.decode())
+            raise APIError(body, response=response)
 
         return response
 

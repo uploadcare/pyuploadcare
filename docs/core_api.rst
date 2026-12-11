@@ -36,6 +36,10 @@ following REST and Upload API requests use it::
 
     uploadcare.set_access_token('<new access token>')
 
+On an OAuth error, ``exc.bearer_challenge`` holds the params of the
+``WWW-Authenticate: Bearer`` header, such as ``error`` and the missing
+``scope``.
+
 
 Uploading files
 ---------------

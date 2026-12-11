@@ -1,9 +1,40 @@
+import re
+import typing
+
+
+if typing.TYPE_CHECKING:
+    from httpx2 import Response
+
+
 DEFAULT_RETRY_AFTER = 15  # in seconds
+
+_BEARER_PARAM = re.compile(r'(\w+)="([^"]*)"')
 
 
 class UploadcareException(Exception):
-    def __init__(self, message: str) -> None:
+    """The base of SDK errors.
+
+    ``response`` is the API response of an error that one caused, else None.
+    """
+
+    def __init__(self, message: str, response: "Response | None" = None) -> None:
         super().__init__(message)
+        self.response = response
+
+    @property
+    def bearer_challenge(self) -> dict[str, str] | None:
+        """Params of the response's ``WWW-Authenticate: Bearer`` challenge.
+
+        An OAuth error has ``error`` (RFC 6750), e.g.
+        ``{"error": "insufficient_scope", "scope": "project:files:read"}``.
+        Other challenges may have only ``realm``. None without a challenge.
+        """
+        if self.response is None:
+            return None
+        header = self.response.headers.get("www-authenticate", "")
+        if not header.lower().startswith("bearer"):
+            return None
+        return dict(_BEARER_PARAM.findall(header))
 
 
 class APIConnectionError(UploadcareException):
@@ -44,6 +75,7 @@ class ThrottledRequestError(UploadcareException):
     """Raised when request was throttled."""
 
     def __init__(self, response):
+        self.response = response
         try:
             self.wait = int(response.headers.get("retry-after", DEFAULT_RETRY_AFTER))
         except ValueError:
