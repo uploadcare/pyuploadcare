@@ -4,8 +4,6 @@ from collections.abc import Iterable, Iterator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-import dateutil.parser
-
 from pyuploadcare.api.base import UUID_PATTERN
 from pyuploadcare.exceptions import InvalidParamError
 from pyuploadcare.resources.utils import (
@@ -154,22 +152,18 @@ class FileGroup(Iterable):
         return self._info_cache
 
     @property
-    def datetime_stored(self):
+    def datetime_stored(self) -> Optional[datetime]:
         """Returns file group's store aware *datetime* in UTC format."""
         warnings.warn(
             "datetime_stored has been removed from REST API v0.7",
             DeprecationWarning,
         )
-        datetime_ = self.info.get("datetime_stored")
-        if isinstance(datetime_, str):
-            return dateutil.parser.parse(datetime_)
+        return coerce_to_optional_datetime(self.info.get("datetime_stored"))
 
     @property
-    def datetime_created(self):
+    def datetime_created(self) -> Optional[datetime]:
         """Returns file group's create aware *datetime* in UTC format."""
-        datetime_ = self.info.get("datetime_created")
-        if isinstance(datetime_, str):
-            return dateutil.parser.parse(datetime_)
+        return coerce_to_optional_datetime(self.info.get("datetime_created"))
 
     @property
     def is_stored(self):
