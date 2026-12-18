@@ -1,3 +1,5 @@
+import re
+import warnings
 from typing import Optional, Union
 
 from typing_extensions import Self
@@ -7,8 +9,32 @@ from pyuploadcare.transformations.base import BaseTransformation, StrEnum
 
 class VideoFormat(StrEnum):
     webm = "webm"
+    # Deprecated: the video conversion API will stop supporting it.
     ogg = "ogg"
     mp4 = "mp4"
+
+
+_OGG_FORMAT_RE = re.compile(r"(?:^|/)format/ogg(?:/|$)")
+
+
+def warn_about_ogg_format(stacklevel: int = 1) -> None:
+    """Warn that the video conversion API will stop supporting ogg.
+
+    ``stacklevel`` counts from the caller of this function, as in
+    ``warnings.warn``.
+    """
+    warnings.warn(
+        "The `ogg` video format is deprecated: the video conversion API "
+        "will stop supporting it. It will be removed in pyuploadcare 8.0. "
+        "Use `webm` or `mp4` instead.",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
+
+
+def has_ogg_format(transformation: str) -> bool:
+    """Whether a video transformation string sets the `ogg` format."""
+    return bool(_OGG_FORMAT_RE.search(transformation))
 
 
 class ResizeMode(StrEnum):
@@ -28,6 +54,8 @@ class Quality(StrEnum):
 
 class VideoTransformation(BaseTransformation):
     def format(self, file_format: Union[VideoFormat, str]) -> Self:
+        if file_format == VideoFormat.ogg:
+            warn_about_ogg_format(stacklevel=2)
         self.set("format", [file_format])
         return self
 
