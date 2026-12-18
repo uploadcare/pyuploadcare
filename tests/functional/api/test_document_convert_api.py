@@ -1,5 +1,6 @@
 import pytest
 
+from pyuploadcare.api.entities import DocumentConvertFormatInfo
 from pyuploadcare.transformations.document import (
     DocumentFormat,
     DocumentTransformation,
@@ -52,3 +53,13 @@ def test_convert_document_get_group_info(uploadcare):
         "da288a95-3029-4044-b902-5107e8579c5c"
     )
     assert "~" in response.format.converted_groups[DocumentFormat.jpg]
+
+
+def test_document_convert_format_info_without_converted_groups():
+    info = DocumentConvertFormatInfo.model_validate(
+        {
+            "error": None,
+            "format": {"name": "png", "conversion_formats": [{"name": "jpg"}]},
+        }
+    )
+    assert info.format.converted_groups == {}

@@ -28,6 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - File group creation requested `/group//`.
 - `ImageInfo` failed to parse a `color_mode` outside `ColorMode` and a fractional `dpi`.
 - `ucare sync` could not resume an interrupted sync.
+- `DocumentConvertFormatInfo` failed to parse the info of a file with no
+  converted groups.
 
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
