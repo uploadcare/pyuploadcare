@@ -37,6 +37,7 @@ from pyuploadcare.api.client import Client
 from pyuploadcare.api.entities import (
     FileSearchInfo,
     ProjectInfo,
+    UploadFileInfo,
     Webhook,
     WebhookEvent,
 )
@@ -798,6 +799,28 @@ class Uploadcare:
             removed=removed,
         )
 
+    def get_upload_info(
+        self, file_id: Union[UUID, str, File]
+    ) -> UploadFileInfo:
+        """Get the info of an uploaded file from the Upload API.
+
+        Works right after the upload, before the file is available in the
+        REST API. ``is_ready`` is ``False`` until the file is available on
+        the CDN. A removed or unknown file raises ``InvalidRequestError``.
+
+        Usage example::
+
+            >>> info = uploadcare.get_upload_info(
+            ...     'a771f854-c2cb-408a-8c36-71af77811f3b'
+            ... )
+            >>> if info.is_ready:
+            ...     print(info.original_filename, info.size)
+
+        """
+        if isinstance(file_id, File):
+            return self.upload_api.info(file_id.uuid)
+        return self.upload_api.info(file_id)
+
     def search_files(
         self,
         request: Union[FileSearchRequest, Dict[str, Any]],
@@ -1004,6 +1027,19 @@ class Uploadcare:
             webhook_id = webhook_id.id
 
         return self.webhooks_api.delete(webhook_id)  # type: ignore
+
+    def unsubscribe_webhook(self, target_url: str) -> None:
+        """Delete the webhooks that send events to ``target_url``.
+
+        Deletes the webhooks for all events that use the URL; to delete one
+        webhook, use ``delete_webhook()`` with its id.
+
+        Usage example::
+
+            >>> uploadcare.unsubscribe_webhook('https://example.com/hooks/')
+
+        """
+        self.webhooks_api.unsubscribe(target_url)
 
     def get_project_info(self) -> ProjectInfo:
         """Get info about account project."""

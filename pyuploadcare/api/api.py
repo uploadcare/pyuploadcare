@@ -15,6 +15,7 @@ from typing import (
     Union,
     cast,
 )
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from httpx2._types import RequestFiles
@@ -24,6 +25,7 @@ from pyuploadcare.api.addon_entities import (
     AddonExecutionGeneralRequestData,
     AddonExecutionParams,
     AddonLabels,
+    drop_legacy_remove_bg_params,
 )
 from pyuploadcare.api.base import (
     API,
@@ -338,6 +340,25 @@ class WebhooksAPI(API, CreateMixin, ListMixin, UpdateMixin, DeleteMixin):
         except InvalidRequestError as request_error:
             self._process_exceptions(request_error)
 
+    def unsubscribe(self, target_url: str) -> None:
+        """Delete every webhook of the project with this ``target_url``.
+
+        https://uploadcare.com/docs/api/rest/webhook/unsubscribe/
+
+        Deletes the webhooks for all events that use the URL.
+        """
+        if not isinstance(target_url, str):
+            raise InvalidParamError("`target_url` must be a string")
+
+        split = urlsplit(target_url)
+        if split.scheme not in ("http", "https") or not split.netloc:
+            raise InvalidParamError(
+                f"`target_url` must be an absolute http(s) URL: {target_url!r}"
+            )
+
+        url = self._build_url(suffix="unsubscribe")
+        self._client.delete_with_payload(url, json={"target_url": target_url})
+
 
 class DocumentConvertAPI(API, RetrieveMixin):
     resource_type = "convert/document"
@@ -618,6 +639,35 @@ class UploadAPI(API):
             raise APIError(f"could not find status in result: {response}")
         return response
 
+    def info(self, file_id: Union[UUID, str]) -> entities.UploadFileInfo:
+        """Get the info of an uploaded file.
+
+        Works right after the upload, before the file is available in the
+        REST API.
+
+        Usage example::
+
+            >>> info = uploadcare.upload_api.info(file_id)
+            >>> info.is_ready, info.size
+
+        """
+        if not self.public_key:
+            raise ValueError("public_key is required")
+
+        file_id = str(file_id)
+        if not RE_UUID_RESOURCE_ID.match(file_id):
+            raise InvalidParamError(f"Invalid file id: {file_id}")
+
+        url = self._build_url(
+            base="info",
+            query_parameters={
+                "pub_key": self.public_key,
+                "file_id": file_id.lower(),
+            },
+        )
+        document = self._client.get(url)
+        return self._parse_response(document.json(), entities.UploadFileInfo)
+
     def create_group(
         self,
         files: Iterable[Union[str, UUID]],
@@ -643,7 +693,7 @@ class UploadAPI(API):
                 self.secret_key, expire  # type: ignore
             )
 
-        url = self._build_url(base="/group/")
+        url = self._build_url(base="/group")
         document = self._client.post(url, data=data)
         return document.json()
 
@@ -811,6 +861,13 @@ class AddonsAPI(API):
         url = self._build_url(suffix=suffix)
         response_class = self._get_response_class("execute")
         request_payload = self._get_request_data(file_uuid, params)
+        if (
+            addon_name == AddonLabels.REMOVE_BG.value
+            and "params" in request_payload
+        ):
+            request_payload["params"] = drop_legacy_remove_bg_params(
+                request_payload["params"], stacklevel=2
+            )
         json_response = self._client.post(url, json=request_payload).json()
         response = self._parse_response(json_response, response_class)
         return cast(responses.AddonExecuteResponse, response)
