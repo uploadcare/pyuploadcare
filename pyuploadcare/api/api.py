@@ -25,6 +25,7 @@ from pyuploadcare.api.addon_entities import (
     AddonExecutionGeneralRequestData,
     AddonExecutionParams,
     AddonLabels,
+    drop_legacy_remove_bg_params,
 )
 from pyuploadcare.api.base import (
     API,
@@ -860,6 +861,13 @@ class AddonsAPI(API):
         url = self._build_url(suffix=suffix)
         response_class = self._get_response_class("execute")
         request_payload = self._get_request_data(file_uuid, params)
+        if (
+            addon_name == AddonLabels.REMOVE_BG.value
+            and "params" in request_payload
+        ):
+            request_payload["params"] = drop_legacy_remove_bg_params(
+                request_payload["params"], stacklevel=2
+            )
         json_response = self._client.post(url, json=request_payload).json()
         response = self._parse_response(json_response, response_class)
         return cast(responses.AddonExecuteResponse, response)
