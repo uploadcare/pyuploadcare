@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from pyuploadcare import File, FileGroup, FileList, GroupList
+from pyuploadcare.api.entities import GroupInfo
 from pyuploadcare.resources.file import UploadProgress
 from pyuploadcare.transformations.document import (
     DocumentFormat,
@@ -324,6 +325,9 @@ def test_get_file_group(uploadcare):
     group = uploadcare.file_group("d496a4df-0b36-4281-8156-268ae9524d4a~1")
     assert group.info
     assert isinstance(group[0], File)
+    assert group.datetime_created == datetime(
+        2021, 10, 19, 8, 36, 22, 326641, tzinfo=timezone.utc
+    )
 
 
 @pytest.mark.vcr
@@ -346,6 +350,61 @@ def test_list_file_groups(uploadcare):
     groups = groups_list[0:2]
     assert len(groups) == 2
     assert isinstance(groups[0], FileGroup)
+    assert groups[0].datetime_created == datetime(
+        2013, 4, 16, 14, 13, 42, 600051, tzinfo=timezone.utc
+    )
+
+
+def test_file_group_datetime_properties_from_model_dump(uploadcare):
+    group_id = "d496a4df-0b36-4281-8156-268ae9524d4a~1"
+    group_info = GroupInfo.model_validate(
+        {
+            "id": group_id,
+            "datetime_created": "2021-10-19T08:36:22.326641Z",
+            "datetime_stored": "2021-10-19T08:37:00.000000Z",
+        }
+    ).model_dump()
+    group = uploadcare.file_group(group_id, group_info)
+
+    assert group.datetime_created == datetime(
+        2021, 10, 19, 8, 36, 22, 326641, tzinfo=timezone.utc
+    )
+    with pytest.warns(DeprecationWarning):
+        assert group.datetime_stored == datetime(
+            2021, 10, 19, 8, 37, 0, tzinfo=timezone.utc
+        )
+
+
+def test_file_group_datetime_properties_from_iso_strings(uploadcare):
+    group_id = "d496a4df-0b36-4281-8156-268ae9524d4a~1"
+    group = uploadcare.file_group(
+        group_id,
+        {
+            "id": group_id,
+            "datetime_created": "2021-10-19T08:36:22.326641Z",
+            "datetime_stored": "2021-10-19T08:37:00.000000Z",
+        },
+    )
+
+    assert group.datetime_created == datetime(
+        2021, 10, 19, 8, 36, 22, 326641, tzinfo=timezone.utc
+    )
+    with pytest.warns(DeprecationWarning):
+        assert group.datetime_stored == datetime(
+            2021, 10, 19, 8, 37, 0, tzinfo=timezone.utc
+        )
+
+
+def test_file_group_datetime_properties_when_none(uploadcare):
+    group_id = "d496a4df-0b36-4281-8156-268ae9524d4a~1"
+    group = uploadcare.file_group(
+        group_id,
+        {"id": group_id, "datetime_created": None, "datetime_stored": None},
+    )
+
+    assert group.datetime_created is None
+    with pytest.warns(DeprecationWarning):
+        assert group.datetime_stored is None
 
 
 @pytest.mark.vcr
