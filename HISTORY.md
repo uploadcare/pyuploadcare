@@ -37,6 +37,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `AuthenticationError` to handle 403, catch `PermissionDeniedError` as well.
 - `ThrottledRequestError` has a message with the retry delay.
 
+### Fixed
+
+- `DocumentConvertFormatInfo` failed to parse the info of a file with no
+  converted groups.
+
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 
 ### Fixed
