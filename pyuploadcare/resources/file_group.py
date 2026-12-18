@@ -153,7 +153,7 @@ class FileGroup(Iterable):
         return self._info_cache
 
     @property
-    def datetime_stored(self) -> Optional[datetime]:
+    def datetime_stored(self) -> datetime | None:
         """Returns file group's store aware *datetime* in UTC format."""
         warnings.warn(
             "datetime_stored has been removed from REST API v0.7",
@@ -162,7 +162,7 @@ class FileGroup(Iterable):
         return coerce_to_optional_datetime(self.info.get("datetime_stored"))
 
     @property
-    def datetime_created(self) -> Optional[datetime]:
+    def datetime_created(self) -> datetime | None:
         """Returns file group's create aware *datetime* in UTC format."""
         return coerce_to_optional_datetime(self.info.get("datetime_created"))
 
