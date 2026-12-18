@@ -15,12 +15,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Method to unsubscribe webhooks by `target_url`.
 - `transport` argument of `Uploadcare` for a custom httpx2 transport.
 - `details` field of `AddonResponse` with error info of a failed addon execution.
+- Support for OAuth 2.0 access token
+- `PermissionDeniedError` for HTTP 403 responses.
+- `response` of API errors, and their `bearer_challenge`: the params of the
+  `WWW-Authenticate: Bearer` challenge of an OAuth error (`invalid_token`,
+  `invalid_request`, `insufficient_scope` with the missing `scope`).
+
 
 ### Changed
 
 - **Breaking**: `AddonRemoveBGExecutionParams` now accepts `crop`, `bg_color`,
   and `channels`. (`crop_margin`, `scale`, `add_shadow`, `type_level`, `type`,
   `semitransparency`, `roi`, `position`) are removed with no replacement.
+- **Breaking**: `UploadcareAuth` and `UploadcareSimpleAuth` no longer set the
+  `Accept` and `Content-Type` headers. If you use these auth classes with your
+  own client, send `Accept: application/vnd.uploadcare-v0.7+json` and
+  `Content-Type: application/json`.
+- **Breaking**: HTTP 403 raises `PermissionDeniedError` instead of
+  `AuthenticationError`, which is now raised only for HTTP 401. If you catch
+  `AuthenticationError` to handle 403, catch `PermissionDeniedError` as well.
+- `ThrottledRequestError` has a message with the retry delay.
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 

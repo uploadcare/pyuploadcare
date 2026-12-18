@@ -5,7 +5,7 @@ import time
 import typing
 from platform import python_implementation, python_version
 
-from httpx2 import USE_CLIENT_DEFAULT, HTTPStatusError, Response
+from httpx2 import USE_CLIENT_DEFAULT, HTTPStatusError, Request, Response
 from httpx2 import Client as HTTPXClient
 from httpx2._client import UseClientDefault
 from httpx2._types import (
@@ -25,6 +25,7 @@ from pyuploadcare.exceptions import (
     APIError,
     AuthenticationError,
     InvalidRequestError,
+    PermissionDeniedError,
     ThrottledRequestError,
 )
 
@@ -37,8 +38,15 @@ class Client(HTTPXClient):
         self.user_agent_extension = kwargs.pop("user_agent_extension", None)
         self.retry_throttled = kwargs.pop("retry_throttled", None)
         self.public_key = kwargs.pop("public_key", None)
+        self.default_content_type = kwargs.pop("default_content_type", None)
 
         super().__init__(*args, **kwargs)
+
+    def build_request(self, *args, **kwargs) -> Request:
+        request = super().build_request(*args, **kwargs)
+        if self.default_content_type and "Content-Type" not in request.headers:
+            request.headers["Content-Type"] = self.default_content_type
+        return request
 
     def delete_with_payload(
         self,
@@ -179,11 +187,20 @@ class Client(HTTPXClient):
             f"content: {str(response.content)}; headers: {response.headers}"
         )
 
-        if response.status_code in (401, 403):
-            raise AuthenticationError(response.content.decode())
+        body = (
+            response.content.decode()
+            if response.status_code >= 400 and response.status_code != 429
+            else ""
+        )
+
+        if response.status_code == 401:
+            raise AuthenticationError(body, response=response)
+
+        if response.status_code == 403:
+            raise PermissionDeniedError(body, response=response)
 
         if response.status_code in (400, 404):
-            raise InvalidRequestError(response.content.decode())
+            raise InvalidRequestError(body, response=response)
 
         if response.status_code == 429:
             raise ThrottledRequestError(response)
@@ -191,7 +208,7 @@ class Client(HTTPXClient):
         try:
             response.raise_for_status()
         except HTTPStatusError:
-            raise APIError(response.content.decode())
+            raise APIError(body, response=response)
 
         return response
 
