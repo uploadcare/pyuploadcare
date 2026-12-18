@@ -30,6 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ucare sync` could not resume an interrupted sync.
 - `DocumentConvertFormatInfo` failed to parse the info of a file with no
   converted groups.
+- `FileGroup.datetime_created` and `FileGroup.datetime_stored` returned `None`
+  for a group whose info had already been parsed into `datetime` values.
 
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
