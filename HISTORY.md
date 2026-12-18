@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `transport` argument of `Uploadcare` for a custom httpx2 transport.
 - `details` field of `AddonResponse` with error info of a failed addon execution.
 - Support for OAuth 2.0 access token
+- Support for the account-scoped Project API, to manage the projects of an account
 - `PermissionDeniedError` for HTTP 403 responses.
 - `response` of API errors, and their `bearer_challenge`: the params of the
   `WWW-Authenticate: Bearer` challenge of an OAuth error (`invalid_token`,

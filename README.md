@@ -256,6 +256,24 @@ deeper.
 > `highlight` values contain your users' filenames and metadata wrapped in `<em>` tags by the
 > server. Treat them as untrusted text and escape them before rendering as HTML.
 
+#### Project API
+
+Manages every project the OAuth token's user owns or is a team member of:
+
+```python
+from pyuploadcare import AccountProjectAPIClient, ProjectFeatures, UploadsFeature
+
+projects = AccountProjectAPIClient(token="<access-token>")
+
+project = projects.create_project("Production")
+projects.update_project(
+    project, features=ProjectFeatures(uploads=UploadsFeature(autostore=False))
+)
+```
+
+`Uploadcare(..., oauth_token=...)` provides the same client as `account_project_api`. It also
+covers usage, moderation thresholds and MIME types; see the [documentation](https://pyuploadcare.readthedocs.io/en/latest/project_api.html).
+
 ### Django integration
 
 Let's add [File Uploader](https://uploadcare.com/docs/file-uploader/) to an existing Django project.
