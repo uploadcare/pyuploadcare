@@ -25,7 +25,11 @@ from pyuploadcare.transformations.document import (
     DocumentTransformation,
 )
 from pyuploadcare.transformations.image import ImageTransformation
-from pyuploadcare.transformations.video import VideoTransformation
+from pyuploadcare.transformations.video import (
+    VideoTransformation,
+    has_ogg_format,
+    warn_about_ogg_format,
+)
 
 
 if TYPE_CHECKING:
@@ -517,6 +521,8 @@ class File:
                 - True - store file
                 - None - use project settings
         """
+        if isinstance(transformation, str) and has_ogg_format(transformation):
+            warn_about_ogg_format(stacklevel=2)
         transformation = VideoTransformation(transformation)
         path = transformation.path(self.uuid)
         response = self._client.video_convert_api.convert(
