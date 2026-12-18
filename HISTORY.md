@@ -6,6 +6,30 @@ The format is based on [Keep a
 Changelog](https://keepachangelog.com/en/1.0.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.4.0](https://github.com/uploadcare/pyuploadcare/compare/v6.3.1...v6.4.0) - 2026-12-18
+
+### Added
+
+- Method to retrieve uploaded file info.
+- Method to unsubscribe webhooks by `target_url`.
+- `details` field of `AddonResponse` with error info of a failed addon execution.
+- `bg_color` param of `AddonRemoveBGExecutionParams`.
+
+### Deprecated
+
+- `AddonRemoveBGExecutionParams` params other than `crop`, `bg_color` and `channels`.
+  They will be removed in 8.0.
+- `VideoFormat.ogg`: the API will stop supporting it. It will be removed in 8.0.
+
+### Fixed
+
+- remove_bg execution failed with HTTP 400 when deprecated params were passed:
+  they are no longer sent.
+- File group creation requested `/group//`.
+- `ImageInfo` failed to parse a `color_mode` outside `ColorMode` and a fractional `dpi`.
+- `ucare sync` could not resume an interrupted sync.
+
+
 ## [6.3.1](https://github.com/uploadcare/pyuploadcare/compare/v6.3.0...v6.3.1) - 2026-11-20
 
 ### Fixed
