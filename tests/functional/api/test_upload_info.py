@@ -63,6 +63,7 @@ INFO_JSON: Dict[str, Any] = {
     "is_ready": True,
     "filename": "camera.jpg",
     "mime_type": "image/jpeg",
+    "original_file_url": f"https://ucarecdn.com/{FILE_UUID}/camera.jpg",
 }
 
 
@@ -118,6 +119,10 @@ def test_get_upload_info():
     assert info.content_info.image.width == 1280
     assert info.content_info.video is None
     assert info.metadata == {"pet": "cat", "subsystem": "uploader"}
+    assert (
+        info.original_file_url
+        == f"https://ucarecdn.com/{FILE_UUID}/camera.jpg"
+    )
     assert info.s3_bucket is None
 
     request = server.last
@@ -138,6 +143,7 @@ def test_get_upload_info_file_not_ready():
         "video_info": None,
         "content_info": None,
         "metadata": {},
+        "original_file_url": None,
     }
     uploadcare = make_uploadcare(FakeServer(payload=payload))
 
@@ -148,6 +154,7 @@ def test_get_upload_info_file_not_ready():
     assert info.image_info is None
     assert info.content_info is None
     assert info.metadata == {}
+    assert info.original_file_url is None
 
 
 def test_get_upload_info_parses_video_and_s3_bucket():

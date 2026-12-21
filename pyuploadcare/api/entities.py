@@ -267,6 +267,7 @@ class UploadFileInfo(Entity):
     video_info: Optional[Dict[str, Any]] = None
     content_info: Optional[ContentInfo] = None
     metadata: Optional[MetadataDict] = None
+    original_file_url: Optional[str] = None
     # Only for a project with a Foreign Storage Bucket.
     s3_bucket: Optional[str] = None
 
