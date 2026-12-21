@@ -67,7 +67,8 @@ jobs:
   # against a stdlib venv (modern virtualenv can't seed pip for 3.8 either).
   functional-legacy:
     needs: lint
-    runs-on: ubuntu-latest
+    # setup-python has no 3.8 / 3.9 builds for newer Ubuntu images.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.8", "3.9"]
@@ -91,7 +92,8 @@ jobs:
 
   django-legacy:
     needs: functional-legacy
-    runs-on: ubuntu-latest
+    # setup-python has no 3.8 / 3.9 builds for newer Ubuntu images.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.8", "3.9"]

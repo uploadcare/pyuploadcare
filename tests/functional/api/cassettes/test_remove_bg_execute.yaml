@@ -1,7 +1,6 @@
 interactions:
 - request:
-    body: '{"target": "485f5c0e-3567-46b1-a5c9-96a8ffc45713", "params": {"crop": true,
-      "add_shadow": true}}'
+    body: '{"target": "485f5c0e-3567-46b1-a5c9-96a8ffc45713", "params": {"crop": true}}'
     headers:
       accept:
       - '*/*'
@@ -10,7 +9,7 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '96'
+      - '76'
       content-type:
       - application/json
       host:

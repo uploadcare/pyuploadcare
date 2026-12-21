@@ -1,5 +1,6 @@
+import warnings
 from enum import Enum
-from typing import Any, Dict, Optional, TypeVar, Union
+from typing import Any, Dict, Optional, Tuple, TypeVar, Union
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -39,63 +40,89 @@ class AddonClamAVExecutionRequestData(AddonExecutionGeneralRequestData):
     params: Optional[AddonClamAVExecutionParams]
 
 
+_LEGACY_REMOVE_BG_PARAM = (
+    "Deprecated: not supported by the REST API and not sent."
+)
+
+
 class AddonRemoveBGExecutionParams(AddonExecutionParams):
+    """Params of the remove_bg addon.
+
+    The REST API supports ``crop``, ``bg_color`` and ``channels`` and rejects
+    the other params. They are deprecated: ``AddonsAPI.execute`` warns about
+    them and does not send them, and pyuploadcare 8.0 removes them.
+    """
+
     crop: Optional[bool] = Field(
         None, description="Whether to crop off all empty regions"
     )
-    crop_margin: Optional[str] = Field(
+    bg_color: Optional[str] = Field(
         None,
-        description="Adds a margin around the cropped subject, e.g 30px or 30%",
-    )
-    scale: Optional[str] = Field(
-        None,
-        description="Scales the subject relative to the total image size, e.g 80%",
-    )
-    add_shadow: Optional[bool] = Field(
-        None, description="Whether to add an artificial shadow to the result"
-    )
-    type_level: Optional[str] = Field(
-        None,
-        description="""Enum: "none" "1" "2" "latest"
-    "none" = No classification (foreground_type won't bet set in the application data)
-    "1" = Use coarse classification classes: [person, product, animal, car, other]
-    "2" = Use more specific classification classes:
-     [person, product, animal, car, car_interior, car_part, transportation, graphics, other]
-    "latest" = Always use the latest classification classes available
-    """,
-    )
-    type: Optional[str] = Field(
-        None,
-        description="""Foreground type. Enum: "auto" "person" "product" "car""",
-    )
-    semitransparency: Optional[bool] = Field(
-        None,
-        description="Whether to have semi-transparent regions in the result",
+        pattern=r"^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
+        description=(
+            "Hex color without a leading #, for example 81d4fa or "
+            "81d4fa77. Fills the removed background."
+        ),
     )
     channels: Optional[str] = Field(None, description="Enum: 'rgba' 'alpha'")
-    roi: Optional[str] = Field(
-        None,
-        description="""
-        Region of interest:
-            Only contents of this rectangular region can be detected as foreground.
-            Everything outside is considered background and will be removed.
-            The rectangle is defined as two x/y coordinates in the format "x1 y1 x2 y2".
-            The coordinates can be in absolute pixels (suffix 'px')
-            or relative to the width/height of the image (suffix '%').
-            By default, the whole image is the region of interest ("0% 0% 100% 100%").
-        """,
+
+    # Deprecated: not supported by the REST API and not sent.
+    crop_margin: Optional[str] = Field(
+        None, description=_LEGACY_REMOVE_BG_PARAM
     )
-    position: Optional[str] = Field(
-        None,
-        description="""
-        Positions the subject within the image canvas.
-        Can be
-           - "original" (default unless "scale" is given),
-           - "center" (default when "scale" is given)
-           - or a value from "0%" to "100%" (both horizontal and vertical)
-           - or two values (horizontal, vertical).
-        """,
+    scale: Optional[str] = Field(None, description=_LEGACY_REMOVE_BG_PARAM)
+    add_shadow: Optional[bool] = Field(
+        None, description=_LEGACY_REMOVE_BG_PARAM
     )
+    type_level: Optional[str] = Field(
+        None, description=_LEGACY_REMOVE_BG_PARAM
+    )
+    type: Optional[str] = Field(None, description=_LEGACY_REMOVE_BG_PARAM)
+    semitransparency: Optional[bool] = Field(
+        None, description=_LEGACY_REMOVE_BG_PARAM
+    )
+    roi: Optional[str] = Field(None, description=_LEGACY_REMOVE_BG_PARAM)
+    position: Optional[str] = Field(None, description=_LEGACY_REMOVE_BG_PARAM)
+
+
+REMOVE_BG_LEGACY_PARAMS: Tuple[str, ...] = (
+    "crop_margin",
+    "scale",
+    "add_shadow",
+    "type_level",
+    "type",
+    "semitransparency",
+    "roi",
+    "position",
+)
+
+
+def drop_legacy_remove_bg_params(
+    params: Optional[Dict[str, Any]], stacklevel: int = 1
+) -> Optional[Dict[str, Any]]:
+    """Return remove_bg ``params`` without the params the REST API rejects.
+
+    Warns about the dropped params. ``stacklevel`` counts from the caller of
+    this function, as in ``warnings.warn``.
+    """
+    if not params:
+        return params
+
+    legacy = [name for name in REMOVE_BG_LEGACY_PARAMS if name in params]
+    if not legacy:
+        return params
+
+    names = ", ".join(f"`{name}`" for name in legacy)
+    warnings.warn(
+        f"remove_bg params {names} are not supported by the REST API "
+        "and are not sent. They will be removed in pyuploadcare 8.0. "
+        "Supported params: `crop`, `bg_color` and `channels`.",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return {
+        name: value for name, value in params.items() if name not in legacy
+    }
 
 
 class AddonRemoveBGExecutionRequestData(AddonExecutionGeneralRequestData):
