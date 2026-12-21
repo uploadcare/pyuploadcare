@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple, TypeVar, Union
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PrivateAttr
 from typing_extensions import Annotated, Literal, NamedTuple
 
 from .metadata import META_KEY_MAX_LEN, META_KEY_PATTERN, META_VALUE_MAX_LEN
@@ -68,7 +68,10 @@ WebhookEvent = Literal[
 
 
 class ImageInfo(Entity):
-    color_mode: Optional[ColorMode] = None
+    # A mode outside `ColorMode` (e.g. "1", "I;16") stays a string.
+    color_mode: Optional[Union[ColorMode, str]] = Field(
+        default=None, union_mode="left_to_right"
+    )
     orientation: Optional[int] = None
     format: str
     sequence: Optional[bool] = None
@@ -76,7 +79,7 @@ class ImageInfo(Entity):
     width: int
     geo_location: Optional[GEOPoint] = None
     datetime_original: Optional[datetime] = None
-    dpi: Optional[Tuple[int, int]] = None
+    dpi: Optional[Tuple[Union[int, float], Union[int, float]]] = None
 
 
 class ImageInfoWithFaces(ImageInfo):
@@ -240,6 +243,35 @@ class FileInfo(UUIDEntity):
     appdata: Optional[ApplicationDataSet] = None
 
 
+class UploadFileInfo(Entity):
+    """File info from the Upload API.
+
+    https://uploadcare.com/docs/api/upload/upload/file-upload-info/
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    uuid: Optional[UUID] = None
+    file_id: Optional[UUID] = None
+    original_filename: Optional[str] = None
+    filename: Optional[str] = None
+    mime_type: Optional[str] = None
+    size: Optional[int] = None
+    is_image: Optional[bool] = None
+    # The file is available on the CDN.
+    is_ready: Optional[bool] = None
+    is_stored: Optional[bool] = None
+    done: Optional[int] = None
+    total: Optional[int] = None
+    image_info: Optional[ImageInfo] = None
+    video_info: Optional[Dict[str, Any]] = None
+    content_info: Optional[ContentInfo] = None
+    metadata: Optional[MetadataDict] = None
+    original_file_url: Optional[str] = None
+    # Only for a project with a Foreign Storage Bucket.
+    s3_bucket: Optional[str] = None
+
+
 class SearchHighlight(Entity):
     """Matched tokens wrapped in ``<em>`` tags by the search backend.
 
@@ -323,7 +355,7 @@ class DocumentConvertConversionFormat(Entity):
 class DocumentConvertFormat(Entity):
     name: str
     conversion_formats: List[DocumentConvertConversionFormat]
-    converted_groups: Dict[str, str]
+    converted_groups: Dict[str, str] = Field(default_factory=dict)
 
 
 class DocumentConvertFormatInfo(Entity):
