@@ -258,6 +258,7 @@ class UploadFileInfo(Entity):
     video_info: dict[str, Any] | None = None
     content_info: ContentInfo | None = None
     metadata: MetadataDict | None = None
+    original_file_url: str | None = None
     # Only for a project with a Foreign Storage Bucket.
     s3_bucket: str | None = None
 
