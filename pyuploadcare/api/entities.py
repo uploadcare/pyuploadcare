@@ -345,7 +345,7 @@ class DocumentConvertConversionFormat(Entity):
 class DocumentConvertFormat(Entity):
     name: str
     conversion_formats: list[DocumentConvertConversionFormat]
-    converted_groups: dict[str, str]
+    converted_groups: dict[str, str] = Field(default_factory=dict)
 
 
 class DocumentConvertFormatInfo(Entity):
