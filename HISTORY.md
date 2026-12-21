@@ -6,15 +6,12 @@ The format is based on [Keep a
 Changelog](https://keepachangelog.com/en/1.0.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [8.0.0](https://github.com/uploadcare/pyuploadcare/compare/v7.0.2...v8.0.0) - 2026-11-28
+## [8.0.0](https://github.com/uploadcare/pyuploadcare/compare/v7.1.0...v8.0.0) - 2026-12-21
 
 ### Added
 
 - Support for one-page listing with a `next` cursor.
-- Method to retrieve uploaded file info.
-- Method to unsubscribe webhooks by `target_url`.
 - `transport` argument of `Uploadcare` for a custom httpx2 transport.
-- `details` field of `AddonResponse` with error info of a failed addon execution.
 - Support for OAuth 2.0 access token
 - Support for the account-scoped Project API, to manage the projects of an account
 - `PermissionDeniedError` for HTTP 403 responses.
@@ -25,9 +22,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking**: `AddonRemoveBGExecutionParams` now accepts `crop`, `bg_color`,
-  and `channels`. (`crop_margin`, `scale`, `add_shadow`, `type_level`, `type`,
-  `semitransparency`, `roi`, `position`) are removed with no replacement.
 - **Breaking**: `UploadcareAuth` and `UploadcareSimpleAuth` no longer set the
   `Accept` and `Content-Type` headers. If you use these auth classes with your
   own client, send `Accept: application/vnd.uploadcare-v0.7+json` and
@@ -37,10 +31,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `AuthenticationError` to handle 403, catch `PermissionDeniedError` as well.
 - `ThrottledRequestError` has a message with the retry delay.
 
+### Removed
+
+- **Breaking**: `AddonRemoveBGExecutionParams` params deprecated in 7.1.0
+  (`crop_margin`, `scale`, `add_shadow`, `type_level`, `type`,
+  `semitransparency`, `roi`, `position`), with no replacement. Only `crop`,
+  `bg_color` and `channels` are accepted.
+- **Breaking**: `VideoFormat.ogg`, deprecated in 7.1.0: the API no longer
+  supports it.
+
+
+## [7.1.0](https://github.com/uploadcare/pyuploadcare/compare/v7.0.2...v7.1.0) - 2026-12-18
+
+### Added
+
+- Method to retrieve uploaded file info.
+- Method to unsubscribe webhooks by `target_url`.
+- `details` field of `AddonResponse` with error info of a failed addon execution.
+- `bg_color` param of `AddonRemoveBGExecutionParams`.
+
+### Deprecated
+
+- `AddonRemoveBGExecutionParams` params other than `crop`, `bg_color` and `channels`.
+  They will be removed in 8.0.
+- `VideoFormat.ogg`: the API will stop supporting it. It will be removed in 8.0.
+
 ### Fixed
 
+- remove_bg execution failed with HTTP 400 when deprecated params were passed:
+  they are no longer sent.
+- File group creation requested `/group//`.
+- `ImageInfo` failed to parse a `color_mode` outside `ColorMode` and a fractional `dpi`.
+- `ucare sync` could not resume an interrupted sync.
 - `DocumentConvertFormatInfo` failed to parse the info of a file with no
   converted groups.
+- `FileGroup.datetime_created` and `FileGroup.datetime_stored` returned `None`
+  for a group whose info had already been parsed into `datetime` values.
+
 
 ## [7.0.2](https://github.com/uploadcare/pyuploadcare/compare/v7.0.1...v7.0.2) - 2026-11-20
 
@@ -76,6 +103,42 @@ Technical release, no functional changes.
   Use `pyuploadcare < 7.0` on older Pythons.
 - **Breaking**: dropped support for Django 2.2, 3.0 and 3.1. The `django` extra now
   requires `Django >= 3.2`.
+
+
+## [6.4.0](https://github.com/uploadcare/pyuploadcare/compare/v6.3.1...v6.4.0) - 2026-12-18
+
+### Added
+
+- Method to retrieve uploaded file info.
+- Method to unsubscribe webhooks by `target_url`.
+- `details` field of `AddonResponse` with error info of a failed addon execution.
+- `bg_color` param of `AddonRemoveBGExecutionParams`.
+
+### Deprecated
+
+- `AddonRemoveBGExecutionParams` params other than `crop`, `bg_color` and `channels`.
+  They will be removed in 8.0.
+- `VideoFormat.ogg`: the API will stop supporting it. It will be removed in 8.0.
+
+### Fixed
+
+- remove_bg execution failed with HTTP 400 when deprecated params were passed:
+  they are no longer sent.
+- File group creation requested `/group//`.
+- `ImageInfo` failed to parse a `color_mode` outside `ColorMode` and a fractional `dpi`.
+- `ucare sync` could not resume an interrupted sync.
+- `DocumentConvertFormatInfo` failed to parse the info of a file with no
+  converted groups.
+- `FileGroup.datetime_created` and `FileGroup.datetime_stored` returned `None`
+  for a group whose info had already been parsed into `datetime` values.
+
+
+## [6.3.1](https://github.com/uploadcare/pyuploadcare/compare/v6.3.0...v6.3.1) - 2026-11-20
+
+### Fixed
+
+- `list_files(stored=..., removed=...).count()` ignored the filters and
+  returned the unfiltered total ([#355](https://github.com/uploadcare/pyuploadcare/issues/355)).
 
 
 ## [6.3.0](https://github.com/uploadcare/pyuploadcare/compare/v6.2.1...v6.3.0) - 2026-09-24
